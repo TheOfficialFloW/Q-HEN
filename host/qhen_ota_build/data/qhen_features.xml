@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Declare hardware capabilities present on PlayStation Portal that stock vendor/GSI permissions
+     omit (stock handheld_core_hardware.xml already declares android.hardware.bluetooth). -->
+<permissions>
+    <feature name="android.hardware.bluetooth_le" />
+    <feature name="android.hardware.ethernet" />
+    <feature name="android.hardware.gamepad" />
+</permissions>

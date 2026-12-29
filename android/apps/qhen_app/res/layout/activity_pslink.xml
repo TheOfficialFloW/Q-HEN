@@ -1,0 +1,648 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pslink_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/pslink_bg">
+
+    <!-- Scrollable preference list positioned below the pinned Toolbar so scrolled rows clip cleanly. -->
+    <ScrollView
+        android:id="@+id/pslink_scroll_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="?android:attr/actionBarSize"
+        android:fillViewport="true"
+        android:clipChildren="true"
+        android:clipToPadding="false"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <!-- Reserves the expanded header space below the pinned Toolbar (179dp - 64dp default;
+                 adjusted dynamically in SettingsHeaderHelper for the resolved actionBarSize). -->
+            <View
+                android:id="@+id/pslink_header_spacer"
+                android:layout_width="match_parent"
+                android:layout_height="115dp"
+                android:importantForAccessibility="no" />
+
+            <!-- MainSwitchBar matching SettingsLib settingslib_main_switch_bar.xml. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="72dp"
+                android:orientation="vertical"
+                android:paddingStart="24dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="16dp">
+
+                <LinearLayout
+                    android:id="@+id/pslink_master_bar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="72dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@drawable/bg_pslink_switch_bar"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="20dp"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <TextView
+                        android:id="@+id/pslink_master_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_gravity="center_vertical"
+                        android:layout_marginTop="24dp"
+                        android:layout_marginBottom="24dp"
+                        android:layout_marginEnd="24dp"
+                        android:fontFamily="sans-serif"
+                        android:text="@string/pslink_use_toggle"
+                        android:textSize="20sp"
+                        android:textColor="@color/pslink_main_switch_text"
+                        android:ellipsize="end"
+                        android:textAlignment="viewStart" />
+
+                    <com.qhen.ui.MaterialSwitchView
+                        android:id="@+id/pslink_master_switch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_vertical"
+                        android:clickable="false"
+                        android:focusable="false" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- High-attention banner matching SettingsLib settingslib_banner_message.xml. -->
+            <LinearLayout
+                android:id="@+id/pslink_status_banner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="8dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_pslink_banner"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:paddingTop="20dp"
+                android:paddingBottom="8dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginBottom="8dp"
+                    android:src="@drawable/ic_pslink_warning"
+                    android:tint="@color/pslink_banner_accent_high"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/pslink_status_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingBottom="4dp"
+                    android:fontFamily="sans-serif"
+                    android:textSize="20sp"
+                    android:textColor="@color/pslink_text_primary"
+                    android:textAlignment="viewStart" />
+
+                <TextView
+                    android:id="@+id/pslink_status_body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="8dp"
+                    android:fontFamily="sans-serif"
+                    android:textSize="14sp"
+                    android:textColor="@color/pslink_text_secondary"
+                    android:textAlignment="viewStart" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="8dp"
+                    android:orientation="horizontal"
+                    android:gravity="end">
+
+                    <Button
+                        android:id="@+id/pslink_status_privacy_btn"
+                        style="@android:style/Widget.DeviceDefault.Button.Borderless.Colored"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/pslink_action_privacy_settings"
+                        android:textColor="@color/pslink_banner_accent_high"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/pslink_status_retry_btn"
+                        style="@android:style/Widget.DeviceDefault.Button.Borderless.Colored"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/pslink_action_retry"
+                        android:textColor="@color/pslink_banner_accent_high"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Idle (ready, not connected) section matching Settings > Bluetooth. -->
+            <LinearLayout
+                android:id="@+id/pslink_idle_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/pslink_idle_nearby_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/PsLinkCategoryTitle"
+                        android:text="@string/pslink_section_nearby" />
+
+                    <LinearLayout style="@style/PsLinkPreferenceRow.ReadOnly">
+
+                        <LinearLayout style="@style/PsLinkIconFrame">
+
+                            <ImageView
+                                android:id="@+id/pslink_idle_nearby_icon"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:src="@drawable/ic_ps_link"
+                                android:tint="?android:attr/colorControlNormal"
+                                android:importantForAccessibility="no" />
+                        </LinearLayout>
+
+                        <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                            <TextView
+                                android:id="@+id/pslink_idle_nearby_title"
+                                style="@style/PsLinkPreferenceTitle" />
+
+                            <TextView
+                                android:id="@+id/pslink_idle_nearby_subtitle"
+                                style="@style/PsLinkPreferenceSummary" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <View style="@style/PsLinkDivider" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_how_to_connect"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkIconFrame">
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@drawable/ic_pslink_add"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_how_to_connect" />
+
+                        <TextView
+                            style="@style/PsLinkPreferenceSummary"
+                            android:text="@string/pslink_how_to_connect_summary" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_how_to_switch"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkIconFrame">
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@drawable/ic_pslink_swap"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_how_to_switch" />
+
+                        <TextView
+                            style="@style/PsLinkPreferenceSummary"
+                            android:text="@string/pslink_how_to_switch_summary" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <View style="@style/PsLinkDivider" />
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_idle_clear_pairings"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_clear_pairings" />
+
+                        <TextView
+                            style="@style/PsLinkPreferenceSummary"
+                            android:text="@string/pslink_clear_pairings_summary" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Connected device section. -->
+            <LinearLayout
+                android:id="@+id/pslink_connected_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:visibility="gone">
+
+                <!-- Connected device row with inline left-aligned battery readouts and Disconnect. -->
+                <LinearLayout style="@style/PsLinkPreferenceRow.ReadOnly">
+
+                    <LinearLayout style="@style/PsLinkIconFrame">
+
+                        <ImageView
+                            android:id="@+id/pslink_device_icon"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@drawable/ic_pslink_headset"
+                            android:tint="?android:attr/colorControlNormal"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            android:id="@+id/pslink_device_name"
+                            style="@style/PsLinkPreferenceTitle"
+                            android:maxLines="1" />
+
+                        <TextView
+                            style="@style/PsLinkPreferenceSummary"
+                            android:text="@string/pslink_connected" />
+
+                        <LinearLayout
+                            android:id="@+id/pslink_battery_row"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal"
+                            android:gravity="start|center_vertical" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/pslink_disconnect_btn"
+                        style="@android:style/Widget.DeviceDefault.Button.Borderless.Colored"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:text="@string/pslink_disconnect"
+                        android:textColor="@color/pslink_primary" />
+                </LinearLayout>
+
+                <View style="@style/PsLinkDivider" />
+
+                <!-- Sound controls matching Settings > Sound & vibration (preference_volume_slider). -->
+                <TextView
+                    style="@style/PsLinkCategoryTitle"
+                    android:text="@string/pslink_section_sound" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="?android:attr/listPreferredItemHeightSmall"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="16dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false">
+
+                    <LinearLayout style="@style/PsLinkIconFrame">
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@drawable/ic_pslink_volume"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:paddingTop="16dp"
+                        android:clipChildren="false"
+                        android:clipToPadding="false">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:maxLines="1"
+                            android:text="@string/pslink_volume"
+                            android:labelFor="@+id/pslink_volume_seekbar" />
+
+                        <SeekBar
+                            android:id="@+id/pslink_volume_seekbar"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="12dp"
+                            android:max="15" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_sidetone_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="?android:attr/listPreferredItemHeightSmall"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="16dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false">
+
+                    <LinearLayout style="@style/PsLinkIconFrame">
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@drawable/ic_pslink_mic"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:paddingTop="16dp"
+                        android:clipChildren="false"
+                        android:clipToPadding="false">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:maxLines="1"
+                            android:text="@string/pslink_sidetone_volume"
+                            android:labelFor="@+id/pslink_sidetone_seekbar" />
+
+                        <TextView
+                            style="@style/PsLinkPreferenceSummary"
+                            android:text="@string/pslink_sidetone_adjust" />
+
+                        <SeekBar
+                            android:id="@+id/pslink_sidetone_seekbar"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="12dp"
+                            android:max="15" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_mute"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_mute_microphone" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="16dp"
+                        android:gravity="end|center_vertical">
+
+                        <com.qhen.ui.MaterialSwitchView
+                            android:id="@+id/pslink_mute_switch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:clickable="false"
+                            android:focusable="false" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_eq"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_eq_presets" />
+
+                        <TextView
+                            android:id="@+id/pslink_eq_summary"
+                            style="@style/PsLinkPreferenceSummary" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Device management preferences. -->
+                <TextView
+                    style="@style/PsLinkCategoryTitle"
+                    android:text="@string/pslink_section_device" />
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_rename"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_edit_device_name_title" />
+
+                        <TextView
+                            android:id="@+id/pslink_rename_summary"
+                            style="@style/PsLinkPreferenceSummary" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_reset_device"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_reset_device" />
+
+                        <TextView
+                            style="@style/PsLinkPreferenceSummary"
+                            android:text="@string/pslink_reset_device_summary" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_connected_clear_pairings"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_clear_pairings" />
+
+                        <TextView
+                            style="@style/PsLinkPreferenceSummary"
+                            android:text="@string/pslink_clear_pairings_summary" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Read-only device and adapter firmware details. -->
+            <LinearLayout
+                android:id="@+id/pslink_details_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/PsLinkCategoryTitle"
+                    android:text="@string/pslink_section_details" />
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_device_fw"
+                    style="@style/PsLinkPreferenceRow.ReadOnly"
+                    android:visibility="gone">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_device_software" />
+
+                        <TextView
+                            android:id="@+id/pslink_device_fw_value"
+                            style="@style/PsLinkPreferenceSummary" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_adapter_fw"
+                    style="@style/PsLinkPreferenceRow.ReadOnly"
+                    android:visibility="gone">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_adapter_firmware" />
+
+                        <TextView
+                            android:id="@+id/pslink_adapter_fw_value"
+                            style="@style/PsLinkPreferenceSummary" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pslink_row_update_adapter_fw"
+                    style="@style/PsLinkPreferenceRow"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone">
+
+                    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+                        <TextView
+                            android:id="@+id/pslink_update_adapter_fw_title"
+                            style="@style/PsLinkPreferenceTitle"
+                            android:text="@string/pslink_update_adapter_fw" />
+
+                        <TextView
+                            android:id="@+id/pslink_update_adapter_fw_summary"
+                            style="@style/PsLinkPreferenceSummary" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Informational footer matching SettingsLib preference_footer.xml. -->
+            <LinearLayout
+                android:id="@+id/pslink_footer_section"
+                style="@style/PsLinkFooter"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:paddingTop="16dp"
+                    android:paddingBottom="4dp"
+                    android:paddingEnd="12dp"
+                    android:gravity="start|top">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_pslink_info_outline"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/pslink_footer_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="16dp"
+                    android:paddingBottom="8dp"
+                    android:fontFamily="sans-serif"
+                    android:textSize="14sp"
+                    android:textColor="@color/pslink_text_secondary"
+                    android:textAlignment="viewStart" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <include layout="@layout/include_settings_header" />
+</FrameLayout>

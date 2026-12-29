@@ -1,0 +1,39 @@
+[package]
+name = "qhen_testutil"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+avb = ["dep:qhen_avb", "qhen_avb/sign", "dep:rsa"]
+bootimg = ["dep:qhen_avb", "qhen_avb/sign", "dep:qhen_bootimg", "dep:qhen_sys"]
+elf = ["dep:qhen_sys"]
+ext4 = []
+gpt = ["dep:qhen_sys", "qhen_sys/crc"]
+http = []
+lp = ["dep:qhen_lp", "dep:qhen_sys"]
+ota = [
+    "dep:base64",
+    "dep:bzip2",
+    "dep:lzma-rust2",
+    "dep:prost",
+    "dep:qhen_ota",
+    "dep:qhen_sys",
+    "qhen_sys/sha",
+    "dep:zip",
+]
+
+[dependencies]
+base64 = { workspace = true, optional = true }
+bzip2 = { workspace = true, optional = true }
+lzma-rust2 = { workspace = true, features = ["encoder"], optional = true }
+prost = { workspace = true, optional = true }
+qhen_avb = { workspace = true, optional = true }
+qhen_bootimg = { workspace = true, optional = true }
+qhen_lp = { workspace = true, optional = true }
+qhen_ota = { workspace = true, optional = true }
+qhen_sys = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }

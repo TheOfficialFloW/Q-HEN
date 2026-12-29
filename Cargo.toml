@@ -1,0 +1,90 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/*",
+    "android/qhen_*",
+    "host/*",
+]
+exclude = [
+    "android/qhen_kmod",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+qhen_sys = { path = "crates/qhen_sys", default-features = false }
+qhen_emmc = { path = "crates/qhen_emmc", default-features = false }
+qhen_gpt = { path = "crates/qhen_gpt" }
+qhen_lp = { path = "crates/qhen_lp" }
+qhen_avb = { path = "crates/qhen_avb", default-features = false }
+qhen_ext4 = { path = "crates/qhen_ext4" }
+qhen_bootimg = { path = "crates/qhen_bootimg", default-features = false }
+qhen_patch = { path = "crates/qhen_patch", default-features = false }
+qhen_ota = { path = "crates/qhen_ota", default-features = false }
+qhen_init_bin = { path = "crates/qhen_init_bin" }
+qhen_testutil = { path = "crates/qhen_testutil", default-features = false }
+
+adler2 = { version = "2.0.1", default-features = false }
+anyhow = "1.0.104"
+base64 = "0.23.1"
+bzip2 = "0.6.1"
+clap = { version = "4.6.7", features = ["derive"] }
+cms = { version = "0.3.0-rc.2", default-features = false }
+const-oid = { version = "0.10.3", features = ["db"] }
+crc32fast = "1.5.5"
+der = { version = "0.8.3", features = ["std"] }
+hex = "0.4.3"
+libc = "0.2.191"
+lz4_flex = { version = "0.14.0", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", "optimization", "xz"] }
+object = { version = "0.41.1", default-features = false, features = ["elf", "read_core"] }
+prost = "0.14.4"
+rayon = "1.12.0"
+roxmltree = "0.21.3"
+rsa = { version = "0.10.0", default-features = false, features = ["std", "pkcs1v15"] }
+sha1 = { version = "0.11.0", default-features = false }
+sha2 = { version = "0.11.1" }
+spki = { version = "0.8.1", features = ["std"] }
+subtle = "2.6.1"
+tempfile = "3.27.0"
+thiserror = "2.0.24"
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip"] }
+x509-cert = { version = "0.3.0", default-features = false, features = ["std", "builder"] }
+zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
+panic = "abort"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = 0
+
+# Optimize compute-heavy workspace crates (LZ4, Reed-Solomon FEC, Merkle, ext4) in dev/test.
+[profile.dev.package.qhen_avb]
+opt-level = 3
+
+[profile.dev.package.qhen_bootimg]
+opt-level = 3
+
+[profile.dev.package.qhen_ext4]
+opt-level = 3
+
+[profile.dev.package.qhen_sys]
+opt-level = 3
+
+[profile.init]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -1,0 +1,17 @@
+[package]
+name = "qhen_emmc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+rpmb = []
+
+[dependencies]
+libc.workspace = true
+qhen_sys.workspace = true
+
+[dev-dependencies]
+qhen_emmc = { path = ".", features = ["rpmb"] }
+tempfile.workspace = true

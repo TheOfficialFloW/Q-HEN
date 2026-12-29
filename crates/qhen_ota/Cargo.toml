@@ -1,0 +1,26 @@
+[package]
+name = "qhen_ota"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon"]
+
+[dependencies]
+base64.workspace = true
+bzip2.workspace = true
+lzma-rust2.workspace = true
+prost.workspace = true
+qhen_avb.workspace = true
+qhen_sys = { workspace = true, features = ["sha"] }
+rayon = { workspace = true, optional = true }
+sha2.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+qhen_avb = { workspace = true, features = ["sign"] }
+qhen_testutil = { workspace = true, features = ["avb", "ota"] }
+tempfile.workspace = true

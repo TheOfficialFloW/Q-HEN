@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Allow com.qhen to call hidden platform APIs (SystemProperties, UsbManager.grantPermission,
+     AudioManager routing/volume, and StatusBarManager icons). -->
+<config>
+    <hidden-api-whitelisted-app package="com.qhen" />
+</config>

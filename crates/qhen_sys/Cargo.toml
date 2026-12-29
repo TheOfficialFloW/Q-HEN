@@ -1,0 +1,20 @@
+[package]
+name = "qhen_sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+crc = ["dep:crc32fast"]
+sha = ["dep:hex", "dep:sha2"]
+
+[dependencies]
+libc.workspace = true
+crc32fast = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+
+[dev-dependencies]
+qhen_sys = { path = ".", features = ["sha"] }
+tempfile.workspace = true

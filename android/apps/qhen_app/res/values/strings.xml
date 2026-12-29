@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default (English) user-visible strings for Q-HEN. Translations live in standard Android
+     res/values-<lang>/strings.xml directories so Android resolves them from the system locale,
+     matching GSI apps. Keep brand names marked translatable="false", and preserve positional
+     format arguments (%1$s, %2$s) and the [iconid_psl] inline-icon token in every translation. -->
+<resources>
+    <string name="app_name" translatable="false">Q-HEN</string>
+
+    <!-- DualSense Light Bar Quick Settings tile -->
+    <string name="tile_lightbar_label">Light Bar</string>
+    <string name="tile_lightbar_off">Off</string>
+    <string name="tile_lightbar_portal_blue">Portal Blue</string>
+    <string name="tile_lightbar_blue">Blue</string>
+    <string name="tile_lightbar_azure">Azure</string>
+    <string name="tile_lightbar_cyan">Cyan</string>
+    <string name="tile_lightbar_green">Green</string>
+    <string name="tile_lightbar_yellow">Yellow</string>
+    <string name="tile_lightbar_orange">Orange</string>
+    <string name="tile_lightbar_red">Red</string>
+    <string name="tile_lightbar_purple">Purple</string>
+    <string name="tile_lightbar_magenta">Magenta</string>
+    <string name="tile_lightbar_white">White</string>
+    <string name="tile_lightbar_silver">Silver</string>
+    <string name="tile_lightbar_custom">Custom</string>
+
+    <!-- USB Hub DualSense / USB-C Mode Quick Settings tile (bengal) -->
+    <string name="tile_usb_label" translatable="false">USB Hub</string>
+    <string name="tile_usb_dualsense" translatable="false">DualSense</string>
+    <string name="tile_usb_usb_c" translatable="false">USB-C</string>
+
+    <!-- Battery charge limit (Settings > Battery) -->
+    <string name="charge_limit_title">Charge limit</string>
+    <string name="charge_limit_option_recommended">%1$s (recommended)</string>
+    <string name="charge_limit_footer">Protect your battery by limiting charging. Charging stops at the selected percentage.</string>
+    <string name="charge_limit_update_failed">Couldn\'t update the charge limit. Try again.</string>
+
+    <string name="overlay_service_label">Q-HEN PS Link Overlay</string>
+    <string name="overlay_service_description">Displays floating PlayStation Link status and nearby-device banners.</string>
+
+    <!-- PlayStation Link: titles, Settings injection, and Quick Settings tile -->
+    <string name="pslink_title" translatable="false">PS Link</string>
+    <string name="pslink_default_device_name">PS Link Device</string>
+    <string name="pslink_navigate_up">Navigate up</string>
+    <string name="pslink_settings_summary">Wireless headsets, earbuds, and speakers</string>
+    <string name="pslink_use_toggle">Use PS Link</string>
+    <string name="pslink_tile_on">On</string>
+    <string name="pslink_tile_off">Off</string>
+    <string name="pslink_tile_airplane">Airplane mode</string>
+    <string name="pslink_tile_mic_blocked">Mic access off</string>
+    <string name="pslink_tile_otg">USB-C in use</string>
+    <string name="pslink_tile_unavailable">Unavailable</string>
+    <string name="pslink_tile_error">Error</string>
+    <string name="pslink_tile_battery_level">%1$s battery</string>
+    <string name="pslink_tile_state_connected">Connected to %1$s, %2$s</string>
+    <string name="pslink_tile_nearby">%1$s nearby</string>
+    <string name="pslink_tile_update_required">Update required</string>
+    <string name="pslink_status_bar_connected">PS Link connected</string>
+
+    <!-- PlayStation Link: floating banners and toasts -->
+    <string name="pslink_nearby_title">%1$s nearby</string>
+    <string name="pslink_nearby_subtitle">Press the [iconid_psl] button to connect</string>
+    <string name="pslink_update_title">Update your %1$s</string>
+    <string name="pslink_update_body">Connect your PS Link device to a PS5 or PC to update its device software to the latest version.</string>
+    <string name="pslink_nearby_toast_fallback">%1$s. %2$s</string>
+    <string name="pslink_nearby_dismiss">Dismiss</string>
+    <string name="pslink_toast_connected">%1$s connected</string>
+    <string name="pslink_toast_disconnected">%1$s disconnected</string>
+    <string name="pslink_toast_wired_headset">Headset (Wired)</string>
+    <string name="pslink_toast_device_reset">%1$s reset</string>
+    <string name="pslink_toast_pairings_cleared">PS Link pairings cleared</string>
+    <string name="pslink_toast_reset_failed">Couldn\'t reset %1$s. Try again.</string>
+    <string name="pslink_toast_rename_failed">Couldn\'t update the name. Try again.</string>
+
+    <!-- PlayStation Link: unavailable and status states -->
+    <string name="pslink_status_otg_body">PS Link is unavailable while a USB-C device is connected. Disconnect it to use PS Link.</string>
+    <string name="pslink_status_usb_body">PS Link is unavailable while connected to a USB-C host or while the internal adapter is offline.</string>
+    <string name="pslink_status_airplane_body">PS Link is turned off in airplane mode. Turn off airplane mode to connect a PS Link device.</string>
+    <string name="pslink_status_disabled_body">When PS Link is turned on, your device can pair and connect with nearby PS Link headsets, earbuds, and speakers.</string>
+    <string name="pslink_status_mic_blocked_title">Microphone access is off</string>
+    <string name="pslink_status_mic_blocked_body">Android\'s microphone access toggle prevents opening the PS Link audio adapter. Turn microphone access back on in Privacy settings to use PS Link.</string>
+    <string name="pslink_status_error_title">Couldn\'t open PS Link</string>
+    <string name="pslink_status_error_body">The PS Link adapter couldn\'t be initialized. Try again.</string>
+    <string name="pslink_error_usb_unavailable">USB service is unavailable. Try again.</string>
+    <string name="pslink_error_usb_permission">USB permission was denied for the PS Link adapter. Try again.</string>
+    <string name="pslink_error_no_interface">No supported control interface was found on the PS Link adapter.</string>
+    <string name="pslink_error_claim_failed">Couldn\'t claim the PS Link adapter\'s USB interface. Try again.</string>
+    <string name="pslink_error_comm_lost">Lost communication with the PS Link adapter. Try again.</string>
+    <string name="pslink_action_privacy_settings">Privacy settings</string>
+    <string name="pslink_action_retry">Retry</string>
+
+    <!-- PlayStation Link: not connected and pairing/switching guides -->
+    <string name="pslink_section_nearby">Nearby</string>
+    <string name="pslink_not_connected_body">No PS Link device is connected.\n\nIf your PS Link device isn\'t paired with your PlayStation Portal, pair it first.\n\nIf you\'ve paired it but your PS Link device is connected to your PS5 or another device right now, you can switch devices.</string>
+    <string name="pslink_wired_headset_body">You\'re currently using your headset wired.\n\nConnect a PS Link device wirelessly to adjust sound settings and for a low-latency gaming experience.</string>
+    <string name="pslink_how_to_connect">How to connect</string>
+    <string name="pslink_how_to_connect_summary">Pair a new PS Link device</string>
+    <string name="pslink_how_to_connect_body">Follow these steps to pair your PS Link device with your PlayStation Portal:\n\n1. Make sure your PS Link device is turned on.\n\n2. Press the [iconid_psl] button on your PS Link device for 8 seconds to begin pairing.\n\n3. Press the [iconid_psl] button on this device to confirm pairing.</string>
+    <string name="pslink_how_to_switch">How to switch devices</string>
+    <string name="pslink_how_to_switch_summary">Switch from a PS5 or another device</string>
+    <string name="pslink_how_to_switch_body">Follow these steps to switch your PS Link device\'s connection from your PS5 or another device to your PlayStation Portal:\n\n1. Press the [iconid_psl] button on your PS Link device for 2 seconds. It will disconnect from the device it\'s connected to and start searching for a different connection.\n\n2. Press the [iconid_psl] button on this device to connect.</string>
+
+    <!-- PlayStation Link: connected device and battery -->
+    <string name="pslink_connected">Connected</string>
+    <string name="pslink_battery_label">Battery</string>
+    <string name="pslink_battery_earbud_l">Left</string>
+    <string name="pslink_battery_earbud_r">Right</string>
+    <string name="pslink_battery_speaker_l">Left</string>
+    <string name="pslink_battery_speaker_r">Right</string>
+    <string name="pslink_battery_case">Case</string>
+    <string name="pslink_battery_percent_charging">%1$s · Charging</string>
+
+    <!-- PlayStation Link: sound controls and EQ -->
+    <string name="pslink_section_sound">Sound</string>
+    <string name="pslink_volume">Volume</string>
+    <string name="pslink_sidetone_volume">Sidetone volume</string>
+    <string name="pslink_sidetone_adjust">Adjust the volume of your voice that you hear in your headset</string>
+    <string name="pslink_mute_microphone">Mute microphone</string>
+    <string name="pslink_eq_presets">EQ presets</string>
+    <string name="pslink_eq_standard">Standard</string>
+    <string name="pslink_eq_bass_boost">Bass Boost</string>
+    <string name="pslink_eq_shooter">Shooter</string>
+    <string name="pslink_eq_user_1">Audio Mode 1</string>
+    <string name="pslink_eq_user_2">Audio Mode 2</string>
+    <string name="pslink_eq_user_3">Audio Mode 3</string>
+    <string name="pslink_eq_band_bass">Bass</string>
+    <string name="pslink_eq_band_low">Low</string>
+    <string name="pslink_eq_band_mid">Mid</string>
+    <string name="pslink_eq_band_high">High</string>
+    <string name="pslink_eq_band_treble">Treble</string>
+    <string name="pslink_eq_custom_note">You can set or customize EQ presets by connecting your PS Link device to a PS5.</string>
+    <string name="pslink_eq_rename">Rename</string>
+    <string name="pslink_eq_reset">Reset</string>
+    <string name="pslink_edit_eq_preset_name">Edit the EQ preset name.</string>
+
+    <!-- PlayStation Link: device actions and dialogs -->
+    <string name="pslink_section_device">Device</string>
+    <string name="pslink_edit_device_name_title">Device name</string>
+    <string name="pslink_edit_device_name_message">Edit your device\'s name.</string>
+    <string name="pslink_name_empty_error">Enter a name.</string>
+    <string name="pslink_disconnect">Disconnect</string>
+    <string name="pslink_reset_device">Reset PS Link device</string>
+    <string name="pslink_reset_device_summary">Restore default name and sound settings</string>
+    <string name="pslink_reset_device_message">The device name and sound settings for %1$s will be reset. Your device will remain connected.</string>
+    <string name="pslink_clear_pairings">Clear pairings</string>
+    <string name="pslink_clear_pairings_summary">Remove all paired PS Link devices from this adapter</string>
+    <string name="pslink_clear_pairings_message">All paired PS Link devices will be removed from this PlayStation Portal. You\'ll need to pair them again to reconnect.</string>
+    <string name="pslink_cant_reset_title">Can\'t reset PS Link</string>
+    <string name="pslink_cant_reset_message">To manually unpair your PS Link headset, press and hold the PS Link button on this device for 30 seconds.</string>
+    <string name="pslink_action_reset">Reset</string>
+    <string name="pslink_action_clear">Clear</string>
+    <string name="pslink_action_save">Save</string>
+    <string name="pslink_action_close">Close</string>
+
+    <!-- PlayStation Link: read-only device details -->
+    <string name="pslink_section_details">Device details</string>
+    <string name="pslink_device_software">PS Link device software</string>
+    <string name="pslink_adapter_firmware">PS Link adapter firmware</string>
+    <string name="pslink_update_adapter_fw">Update PS Link adapter firmware</string>
+    <string name="pslink_update_adapter_fw_summary">Update to version %1$s</string>
+    <string name="pslink_update_adapter_dialog_title">Update PS Link adapter firmware?</string>
+    <string name="pslink_update_adapter_dialog_message">Your PS Link adapter will be updated from version %1$s to %2$s. Any connected PS Link device will temporarily disconnect during the update.</string>
+    <string name="pslink_updating_adapter_title">Updating PS Link adapter</string>
+    <string name="pslink_updating_adapter_progress">Updating firmware… %1$d%%</string>
+    <string name="pslink_action_update">Update</string>
+    <string name="pslink_toast_adapter_updated">PS Link adapter updated to version %1$s</string>
+    <string name="pslink_toast_adapter_update_failed">Couldn\'t update PS Link adapter firmware. Try again.</string>
+    <string name="pslink_version_format">Version %1$s</string>
+    <string name="pslink_version_unknown">Unknown</string>
+    <string name="pslink_icon_desc" translatable="false">PS Link</string>
+</resources>

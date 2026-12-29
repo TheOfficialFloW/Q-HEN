@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-choice radio preference row matching SettingsLib SelectorWithWidgetPreference. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/PsLinkPreferenceRow"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout style="@style/PsLinkIconFrame">
+
+        <RadioButton
+            android:id="@+id/charge_limit_option_radio"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/PsLinkPreferenceTextFrame">
+
+        <TextView
+            android:id="@+id/charge_limit_option_title"
+            style="@style/PsLinkPreferenceTitle" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,25 @@
+[package]
+name = "qhen_patch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+otacerts = ["dep:zip"]
+recovery = ["otacerts", "qhen_avb/sign", "qhen_bootimg/sign"]
+
+[dependencies]
+libc.workspace = true
+object.workspace = true
+qhen_avb.workspace = true
+qhen_bootimg.workspace = true
+qhen_sys = { workspace = true, features = ["sha"] }
+thiserror.workspace = true
+zip = { workspace = true, optional = true }
+
+[dev-dependencies]
+qhen_avb = { workspace = true, features = ["sign"] }
+qhen_patch = { path = ".", features = ["recovery"] }
+qhen_testutil = { workspace = true, features = ["bootimg", "elf"] }
+zip.workspace = true

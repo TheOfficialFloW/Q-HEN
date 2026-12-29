@@ -1,0 +1,23 @@
+[package]
+name = "qhen_validate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "qhen_validate"
+path = "src/lib.rs"
+
+[[bin]]
+name = "qhen_validate"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+clap.workspace = true
+qhen_gpt.workspace = true
+qhen_sys = { workspace = true, features = ["crc"] }
+
+[dev-dependencies]
+qhen_testutil = { workspace = true, features = ["gpt"] }

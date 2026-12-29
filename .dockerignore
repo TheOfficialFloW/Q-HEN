@@ -1,0 +1,60 @@
+.git/
+
+# Build outputs & object intermediates
+**/target/
+**/.kbuild/
+**/.mod_build/
+**/.apk_build/
+**/.apk_gen/
+**/.tmp_versions/
+android/qhen_kmod/build/
+**/*.ko
+**/*.o
+**/*.obj
+**/*.so
+**/*.so.*
+**/*.a
+**/*.dylib
+**/*.dll
+**/*.exe
+**/*.elf
+**/*.out
+**/*.mod
+**/*.mod.c
+**/*.mod.o
+**/*.lto.o
+**/*.symversions
+**/modules.order
+**/Module.symvers.old
+**/.*.cmd
+**/.*.d
+
+# Android / Java artifacts
+**/*.class
+**/*.dex
+**/*.jar
+**/*.apk
+**/*.aab
+**/*.idsig
+
+# Staged release binaries
+host/qhen_ota_build/qhen_ota_build
+host/qhen_serve/qhen_serve
+host/qhen_validate/qhen_validate
+android/qhen_*/qhen_*
+
+# OTA packages & partition images
+**/*.img
+**/*.pup
+**/*.zip
+
+# Editor / Python / OS noise
+**/__pycache__/
+**/*.py[cod]
+.venv/
+venv/
+**/.DS_Store
+**/*.swp
+**/*~
+**/*.log
+AGENTS.md

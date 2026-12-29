@@ -1,0 +1,114 @@
+; QHEN_SEPOLICY_MARKER
+; qhen_sepolicy.cil - SELinux rules appended to /system/etc/selinux/plat_sepolicy.cil
+
+; Allow qhen.rc to bind-mount patched vendor configs/VINTF fragments,
+; init.qti.display_boot.sh, and empty vendor app directories, load
+; /system/etc/qhen.ko in post-fs, and restore
+; /proc/sys/vm/watermark_scale_factor after kernel-post-boot exits.
+(allow init vendor_configs_file (file (mounton)))
+(allow init qti_display_boot_exec (file (mounton)))
+(allow init vendor_app_file (dir (mounton)))
+(allow init self (capability (sys_module)))
+(allow init system_file (system (module_load)))
+(allow init proc_watermark_scale_factor (file (write lock append map open)))
+
+; Allow qhen.rc to tighten the 0777 sysfs modes set by vendor init.qcom.rc on
+; the USB hub, backlight, and battery power_supply nodes.
+(allow init sysfs (dir (setattr)))
+(allow init sysfs (file (setattr)))
+(allow init sysfs_huballpower_stat_file (file (setattr)))
+(allow init sysfs_wakesleepCtrl_stat_file (file (setattr)))
+(allow init vendor_sysfs_battery_supply (dir (search)))
+(allow init vendor_sysfs_battery_supply (file (setattr)))
+(allow init vendor_sysfs_graphics (dir (search)))
+(allow init vendor_sysfs_graphics (file (setattr)))
+
+; Allow qhen.rc helpers running as u:r:su:s0 (qhen.sh) to read properties
+; and /data/system/packages.list (to resolve com.qhen's app UID) and
+; lock/write/chown/chmod sysfs nodes without AVC denials.
+(allow su property_type (file (read open getattr map)))
+(allow su sysfs_type (file (ioctl read write open getattr setattr lock append map)))
+(allow su system_file (file (entrypoint)))
+(allow su toolbox_exec (file (entrypoint)))
+(allow su shell_exec (file (entrypoint)))
+(allow su sysfs_type (dir (ioctl read getattr lock open watch watch_reads search)))
+(allow su sysfs_type (lnk_file (ioctl read getattr lock map open watch watch_reads)))
+(allow su init (unix_stream_socket (connectto)))
+(allow su self (capability (chown dac_override dac_read_search fowner fsetid)))
+(allow su vendor_file (dir (read open getattr search)))
+(allow su system_data_root_file (dir (search)))
+(allow su system_data_file (dir (search)))
+(allow su packages_list_file (file (read open getattr)))
+
+; Allow init to transition into u:r:su:s0 for qhen.rc services and
+; exec/exec_background helpers and exchange stdio/pipe descriptors.
+(allow init su (process (transition rlimitinh siginh noatsecure sigkill signal sigchld)))
+(allow init su (fd (use)))
+(allow init su (fifo_file (read write getattr ioctl)))
+(allow su init (fd (use)))
+
+(allow audioserver su (binder (call transfer)))
+(allow audioserver su (fd (use)))
+(allow audioserver su (fifo_file (read write getattr ioctl)))
+
+; Allow com.qhen (platform_app) to set properties via init's property_socket,
+; scan /proc/asound/cardN/usbid to locate the PlayStation Link ALSA card, and
+; read/write /sys/class/power_supply/battery/capacity_alert_max directly.
+; qhen.sh sets only capacity_alert_max to system:<com.qhen uid> (0664), so
+; DAC keeps all other battery sysfs nodes and all other app UIDs blocked.
+; platform_app runs with levelFrom=user (s0:c512,c768) while battery sysfs is
+; s0, so vendor_sysfs_battery_supply must be mlstrustedobject to satisfy the
+; MLS file write constraint (l1 eq l2); reads only require l1 dom l2.
+(allow platform_app property_socket (sock_file (write)))
+(allow platform_app init (unix_stream_socket (connectto)))
+(allow platform_app proc_asound (dir (read open getattr search)))
+(allow platform_app proc_asound (file (read open getattr)))
+(typeattributeset mlstrustedobject (vendor_sysfs_battery_supply))
+(allow platform_app vendor_sysfs_battery_supply (dir (search)))
+(allow platform_app vendor_sysfs_battery_supply (file (read write open getattr)))
+
+; Dedicated control property type bridging com.qhen (platform_app) to qhen.rc
+; triggers (lightbar, mute LED, hub/screen state) without granting write access
+; to sysfs_qhen; readable by shell for diagnostics.
+(type qhen_ctrl_prop)
+(roletype object_r qhen_ctrl_prop)
+(typeattributeset property_type (qhen_ctrl_prop))
+(typeattributeset system_property_type (qhen_ctrl_prop))
+(typeattributeset system_internal_property_type (qhen_ctrl_prop))
+(allow platform_app qhen_ctrl_prop (property_service (set)))
+(allow platform_app qhen_ctrl_prop (file (read getattr map open)))
+(allow shell qhen_ctrl_prop (file (read getattr map open)))
+
+; Label /sys/kernel/qhen so init writes control nodes from qhen.rc while
+; com.qhen (platform_app) only reads status and event nodes.
+(type sysfs_qhen)
+(roletype object_r sysfs_qhen)
+(typeattributeset fs_type (sysfs_qhen))
+(typeattributeset sysfs_type (sysfs_qhen))
+(genfscon sysfs "/kernel/qhen" (u object_r sysfs_qhen ((s0) (s0))))
+(allow init sysfs_qhen (dir (read open getattr search)))
+(allow init sysfs_qhen (file (read write lock append map open getattr)))
+(allow platform_app sysfs_qhen (dir (search)))
+(allow platform_app sysfs_qhen (file (read open getattr)))
+
+; Allow system_suspend and system_server to read unlabeled/generic sysfs nodes
+; and RTC entries.
+(allow system_suspend sysfs (dir (read open getattr search)))
+(allow system_suspend sysfs (file (read open getattr)))
+(allow system_suspend sysfs (lnk_file (read getattr)))
+(allow system_suspend sysfs_rtc (dir (read open getattr search)))
+(allow system_suspend sysfs_rtc (file (read open getattr)))
+(allow system_suspend sysfs_rtc (lnk_file (read getattr)))
+(allow system_server sysfs (file (read open getattr)))
+; Allow GMS Core to connect to the Perfetto traced producer socket.
+(allow gmscore_app traced_producer_socket (sock_file (write)))
+(allow gmscore_app traced (unix_stream_socket (connectto)))
+
+; Silence benign thermal HAL writes under sysfs_thermal directories.
+(dontaudit hal_thermal sysfs_thermal (dir (write add_name)))
+; Stock QTI DataHandler::Close() calls opendir("/data/vendor/ssrdump/") whenever
+; persist.vendor.service.bdroid.soc.alwayson is not "true"; keep ramdump access denied.
+(dontaudit hal_bluetooth_default vendor_ramdump_vendor_data_file (dir (read open)))
+; Profileable apps connect to @jdwp-control (allowed for adbd, denied when adbd runs as su
+; under opt-in adb root on a user-build policy); keep appdomain -> su sockets denied.
+(dontaudit appdomain su (unix_stream_socket (connectto)))

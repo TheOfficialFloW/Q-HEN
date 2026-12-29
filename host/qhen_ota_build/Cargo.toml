@@ -1,0 +1,36 @@
+[package]
+name = "qhen_ota_build"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+adler2.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+clap.workspace = true
+cms.workspace = true
+const-oid.workspace = true
+der.workspace = true
+lzma-rust2 = { workspace = true, features = ["encoder"] }
+prost.workspace = true
+qhen_avb = { workspace = true, features = ["sign"] }
+qhen_bootimg = { workspace = true, features = ["sign"] }
+qhen_ext4.workspace = true
+qhen_init_bin.workspace = true
+qhen_ota = { workspace = true, features = ["parallel"] }
+qhen_patch = { workspace = true, features = ["otacerts"] }
+qhen_sys = { workspace = true, features = ["crc", "sha"] }
+rayon.workspace = true
+roxmltree.workspace = true
+rsa = { workspace = true, features = ["encoding"] }
+sha1 = { workspace = true, features = ["oid"] }
+sha2 = { workspace = true, features = ["oid"] }
+spki.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+x509-cert.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+qhen_testutil = { workspace = true, features = ["avb", "bootimg", "elf", "ext4", "ota"] }

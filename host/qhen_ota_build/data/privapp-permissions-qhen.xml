@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Privileged-permission allowlist required for com.qhen under
+     ro.control_privapp_permissions=enforce. -->
+<permissions>
+    <privapp-permissions package="com.qhen">
+        <!-- UsbManager.grantPermission for PlayStation Link USB adapters. -->
+        <permission name="android.permission.MANAGE_USB" />
+        <!-- PlayStation Link headset routing/volume behavior and internal audio-stream routing. -->
+        <permission name="android.permission.MODIFY_AUDIO_ROUTING" />
+        <!-- StatusBarManager.setIcon/removeIcon for the PlayStation Link status bar icon. -->
+        <permission name="android.permission.STATUS_BAR" />
+        <!-- Keep QHenKeyService enabled for PS Link overlays and migrate sysui_qs_tiles once. -->
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+    </privapp-permissions>
+</permissions>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Matches SystemUI's 17dp status_bar_system_icon_intrinsic_size and 2.5dp horizontal insets
+     (stat_sys_headset / stat_sys_alarm), since status_bar_system_icon_spacing is 0sp. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="2.5dp"
+    android:insetRight="2.5dp">
+    <vector
+        android:width="17dp"
+        android:height="17dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M19,9.5H5l5.5,-4M5,14.5h14l-5.5,4"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="2.2" />
+    </vector>
+</inset>

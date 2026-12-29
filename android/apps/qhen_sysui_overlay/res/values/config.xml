@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Place the PlayStation Link, Light Bar, and USB tiles in the first Quick Settings row
+         right after Internet and Bluetooth, omitting tiles for absent hardware or locked
+         rotation. -->
+    <string name="quick_settings_tiles_default" translatable="false">internet,bt,custom(com.qhen/.PsLinkTileService),custom(com.qhen/.LightBarTileService),custom(com.qhen/.UsbModeTileService),dnd,dark,battery,screenrecord,night,airplane</string>
+    <!-- Disable low-power doze display state on the LCD panel (paired with
+         QHenFrameworksOverlay). -->
+    <bool name="doze_display_state_supported">false</bool>
+</resources>

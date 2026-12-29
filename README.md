@@ -1,0 +1,254 @@
+# Q-HEN: Android 15 for PlayStation Portal
+
+Q-HEN lets you unlock your PlayStation Portal and install an **Android 15 Generic System Image (GSI)**.
+
+![](screenshot.png)
+
+> [!IMPORTANT]
+>
+> - **Disclaimer:** This is an independent personal project, not affiliated with or endorsed by any company or employer.
+> - **Use at your own risk:** This software is provided as-is without warranty, and the authors are not responsible for any damage, data loss, or bricked devices.
+> - **Supported models:** Original PlayStation Portal (`CFI-Y1000` / `CFI-Y1001` / `CFI-Y1016`). Newer 128 GB models (`CFI-Y2100` / `CFI-Y2105` / `CFIJ-18100`) are **not** supported.
+> - **Requires firmware `7.3.0` (October 8, 2026) or earlier:** The eMudhra MITM vulnerability used for untrusted JavaScript code execution was patched in `7.3.2`, and the ABL bootloader unlock vulnerability ([`07665c08352d`](https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/commit/07665c08352d0051a627d5b42ae0ad1487f29afc)) was patched in `8.0.0`. Factory-sealed devices typically ship on `5.1.0` (or `1.0.0` on earlier models).
+
+## Features
+
+- **Android 15 GSI:** Full Android app support with ~6 GB of usable storage.
+- **Bluetooth:** Wireless audio, controllers, keyboards, and mice.
+- **DualSense:** Full gamepad input, dual virtual touchpads, rumble, RGB lightbar tile, and mic-mute LED sync.
+- **PlayStation Link:** Native PULSE Explore / Elite support (battery, volume, sidetone, EQ, and firmware updates).
+- **Recovery menu:** Accessible at boot by holding **Volume Up**.
+
+## Prerequisites
+
+A Linux `x86_64` host is required to build and install Q-HEN.
+
+### System Packages (Debian / Ubuntu)
+
+```bash
+sudo apt update
+sudo apt install -y \
+    build-essential git curl unzip xz-utils python3 \
+    clang llvm lld make e2fsprogs util-linux default-jdk adb \
+    network-manager dnsmasq-base iptables iw
+```
+
+Install `mitmproxy` (`12.3+` with `--emudhra`, required by `qhen_serve`):
+
+```bash
+curl -fsSL https://downloads.mitmproxy.org/12.3.1/mitmproxy-12.3.1-linux-x86_64.tar.gz \
+    | sudo tar -xz -C /usr/bin
+```
+
+### Android SDK & NDK
+
+Install Build-Tools `34.0.0`, Platform `android-34`, and NDK `26.3.11579264`, and export `ANDROID_HOME` (if you use a different installed NDK revision, set `ANDROID_NDK_HOME` explicitly):
+
+```bash
+export ANDROID_HOME="$HOME/Android/Sdk"
+export PATH="$PATH:$ANDROID_HOME/tools:$ANDROID_HOME/tools/bin:$ANDROID_HOME/platform-tools"
+echo 'export ANDROID_HOME="$HOME/Android/Sdk"' >> ~/.bashrc
+echo 'export PATH="$PATH:$ANDROID_HOME/tools:$ANDROID_HOME/tools/bin:$ANDROID_HOME/platform-tools"' >> ~/.bashrc
+
+curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install.sh | bash
+~/.local/bin/android sdk install "build-tools;34.0.0" "platforms;android-34" "ndk;26.3.11579264"
+```
+
+### Rust Toolchain (`rustup`)
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+rustup default stable
+rustup target add aarch64-linux-android aarch64-unknown-linux-musl
+```
+
+## Build
+
+Fetch Cargo dependencies once and build all host and Android artifacts:
+
+```bash
+cargo fetch --locked
+make -j"$(nproc)"
+```
+
+If `ANDROID_HOME` is in a non-default location:
+
+```bash
+ANDROID_HOME=/path/to/android-sdk make -j"$(nproc)"
+```
+
+### Docker Alternative
+
+Build everything in Docker and export all artifacts to the repo directory:
+
+```bash
+docker build --target export -o . .
+```
+
+You still need the host runtime tools (`e2fsprogs`, `util-linux`, `adb`, and for `qhen_serve`: `network-manager`, `dnsmasq-base`, `iptables`, `iw`, `mitmproxy` `12.3+`) to run the exported binaries on your host.
+
+## Installation
+
+> [!IMPORTANT]
+> **Never** connect the PlayStation Portal to an unproxied Wi-Fi access point, or else you may accidentally download and install an unsupported firmware. Keep the Portal connected through `qhen_serve` until Android 15 GSI is installed.
+
+### Prepare Exploit
+
+Clone the exploit repository:
+
+```bash
+git clone https://github.com/milh0usec/psportal-6.0.0-root
+```
+
+Stage `build/www_fw73/` from `7_3_0_WIP/`, inject your local `~/.android/adbkey.pub`, and set `ro.debuggable=1` so `adb root` works:
+
+```bash
+adb start-server
+python3 -c '
+import pathlib, re, sys
+root = pathlib.Path("psportal-6.0.0-root")
+sys.path.insert(0, str(root / "tools"))
+import build_and_flash as bf
+variant = bf.stage_fw73_variant(with_apk=False)
+key = (pathlib.Path.home() / ".android/adbkey.pub").read_text().strip()
+p = variant / "root_adb_payload.js"
+p.write_text(re.sub(r"(adbPubKey:\s*\")[^\"]*(\")", rf"\g<1>{key}\g<2>", p.read_text(), count=1))
+r = variant / "root_adb.js"
+r.write_text(r.read_text().replace(
+    "\"#!/system/bin/sh\",",
+    "\"#!/system/bin/sh\",\n"
+    "          \"F=/dev/__properties__/u:object_r:build_prop:s0; O=$(grep -a -b -o ro.debuggable $F | head -1 | cut -d: -f1); case $O in \\\"\\\"|*[!0-9]*) O=0;; esac; if [ $O -gt 92 ]; then printf 1 | dd of=$F bs=1 seek=$((O-92)) conv=notrunc; fi\",",
+    1,
+))
+idx = variant / "index.html"
+idx.write_text(idx.read_text().replace("v=20261224v267", "v=20261229v269"))
+'
+```
+
+### Connect the PlayStation Portal
+
+`qhen_serve` allows `.pup` updates up to `6.0.0`, blocks anything newer, and serves the staged web assets. Choose **one** of the two connection modes below and keep `qhen_serve` running through both **Update to `6.0.0`** and **Root and Unlock Bootloader**:
+
+#### Variant 1: Wi-Fi AP Mode (Recommended)
+
+Use this if your host has a Wi-Fi adapter that supports AP mode:
+
+1. Start `qhen_serve` to create the **`Q-HEN`** access point (`10.42.0.1/24`):
+
+   ```bash
+   sudo ./host/qhen_serve/qhen_serve --web-dir psportal-6.0.0-root/build/www_fw73
+   ```
+
+2. On the PlayStation Portal, open **Settings → Network → Set Up Internet Connection** and connect to the **`Q-HEN`** access point.
+
+#### Variant 2: HTTP Proxy Mode (`--proxy`)
+
+Use this if your host does not have an AP-capable Wi-Fi adapter and your host and Portal are on the same LAN:
+
+1. Start `qhen_serve` in standalone proxy mode (listens on port `8080` by default; no `sudo` required):
+
+   ```bash
+   ./host/qhen_serve/qhen_serve --proxy --web-dir psportal-6.0.0-root/build/www_fw73
+   ```
+
+   Note the `<HOST_IP>:8080` address printed in the terminal (`[+] Configure HTTP proxy on Portal: <HOST_IP>:8080`).
+
+2. On the PlayStation Portal, open **Settings → Network → Set Up Internet Connection**, select your Wi-Fi network, and choose **Set Up Manually**:
+   - Leave **IP Address Settings** on **Automatic** and **DNS Settings** on **Automatic**.
+   - Set **Proxy Server** to **Use** and enter `<HOST_IP>` in **Address**.
+   - Save and connect to the network.
+
+### Update to `6.0.0`
+
+> [!NOTE]
+> **Skip this step** if your PlayStation Portal is already on firmware `6.0.0` through `7.3.0`. Under no circumstances should you perform a manual firmware update.
+
+If your PlayStation Portal is on an older firmware (such as factory `5.1.0` or `1.0.0`), update it safely to `6.0.0` while connected through `qhen_serve`:
+
+1. On the PlayStation Portal, trigger **System Software Update** (or proceed through initial setup).
+2. Wait until you see `[*] Fetching info.json: https://dwc.dl.playstation.net/dwc/prod/...` in the `qhen_serve` logs, confirming `qhen_serve` intercepted the update check and served `6.0.0`.
+3. If you do not see that log line, **never** click **Download**.
+4. Let the update install and reboot.
+5. Once on `6.0.0`, stay connected through `qhen_serve` and proceed to the next step.
+
+### Root
+
+1. Open the Portal's embedded browser:
+   - **Initial setup:** proceed to **System Software Update**, then press **View Details**.
+   - **Already set up:** open **Settings → Legal Notices → Other Documents** and click any link (or open the PSN sign-in page).
+
+2. Tap **Jailbreak** and wait for `[REPORT] raw.verdict: SHELL_OK` in the `qhen_serve` logs (if the exploit fails, reboot the Portal and try again).
+
+3. Connect over root ADB (`<PORTAL_IP>` is `10.42.0.x` in AP mode or your Portal's LAN IP in `--proxy` mode):
+
+   ```bash
+   adb connect <PORTAL_IP>:5555
+   adb root
+   adb connect <PORTAL_IP>:5555
+   ```
+
+### Decrypt 8.0.0 Firmware
+
+Decrypt `PS_Portal_remote_player_8.0.0.pup` on the rooted PlayStation Portal and pull the `.zip` back to your host:
+
+```bash
+adb push android/qhen_pup_decrypt/qhen_pup_decrypt /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/qhen_pup_decrypt
+
+adb shell '/data/local/tmp/qhen_pup_decrypt -i http://dwc.dl.playstation.net/dwc/prod/M1zrjgm2VFNiAdesQ9RJWXY5ILZkhE0o/package/2026_1116/3443b923502bd29b5ab564c8e9b5e6772120933fd413b3c9bf1e599e8fce03bd/PS_Portal_remote_player_8.0.0.pup -o /data/ota_package/PS_Portal_remote_player_8.0.0.zip'
+adb pull /data/ota_package/PS_Portal_remote_player_8.0.0.zip .
+
+adb shell rm -f /data/ota_package/PS_Portal_remote_player_8.0.0.zip
+```
+
+### Unlock Bootloader
+
+Run `qhen_unlock` to unlock the bootloader and install `qhen_init` and patched recovery. The device will reboot three times automatically — **do not power off the device**:
+
+```bash
+adb push android/qhen_unlock/qhen_unlock /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/qhen_unlock
+adb shell /data/local/tmp/qhen_unlock --install
+```
+
+Unlocking wipes all device data and settings. Once unlocked, your device will always display `Your device has loaded a different operating system` at boot. That is intended.
+
+### Build Q-HEN Android 15 GSI
+
+Build the Q-HEN Android 15 GSI OTA on the host:
+
+```bash
+./host/qhen_ota_build/qhen_ota_build --gsi \
+    -i PS_Portal_remote_player_8.0.0.zip \
+    -o PS_Portal_remote_player_8.0.0_gsi.zip
+```
+
+If you are updating an existing Q-HEN installation and want to keep your user data, pass `--no-wipe`.
+
+### Install Q-HEN Android 15 GSI
+
+Reboot the PlayStation Portal while holding **Volume Up** to enter Android recovery. Use **Volume Up** / **Volume Down** to navigate and the **Power** button to select **Apply update → Apply from ADB**, then sideload the GSI OTA:
+
+```bash
+adb sideload PS_Portal_remote_player_8.0.0_gsi.zip
+```
+
+Enjoy Android on your PlayStation Portal!
+
+## Important Warnings
+
+There is **no public EDL firehose** for the PlayStation Portal and **no bootloader fastboot** (`ABL` does not support `fastboot flash` or `fastboot boot`). Q-HEN's Android recovery (including userspace `fastbootd` and root `adb`) only works because our patched `init_boot` + `vbmeta` chain intercepts **Volume Up** at boot and loads the patched recovery ramdisk in memory.
+
+Because there is no EDL firehose or bootloader fastboot to recover from a brick, **never** flash or erase bootloader, firmware, AVB, kernel, or vendor partitions (`vbmeta`, `init_boot`, `recovery`, `boot`, `vendor_boot`, `dtbo`, `vendor`, `abl`, `xbl`, `tz`, `super`, `misc`, etc.) over `fastbootd` or `adb`. Overwriting or breaking AVB verification on `vbmeta`, `init_boot`, `recovery`, `boot`, `vendor_boot`, `dtbo`, or `vendor` will permanently lock you out of recovery and brick the device.
+
+Only the following partitions are safe to flash or erase (when Q-HEN is already installed on the same base firmware version):
+
+- `system` (`system_a`, `system_b`)
+- `vbmeta_system` (`vbmeta_system_a`, `vbmeta_system_b`)
+- `userdata`
+- `cache`
+
+## Discord
+
+Join our [Discord channel](https://discord.gg/QpqUGymtwa).

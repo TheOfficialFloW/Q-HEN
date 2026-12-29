@@ -1,0 +1,62 @@
+# Build outputs & object intermediates
+*.o
+*.obj
+*.so
+*.so.*
+*.a
+*.dylib
+*.dll
+*.exe
+*.elf
+*.out
+
+# Linux kernel module artifacts
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.lto.o
+*.symversions
+modules.order
+Module.symvers.old
+.*.cmd
+.*.d
+.mod_build/
+.kbuild/
+.tmp_versions/
+
+# Android / Java artifacts
+*.class
+*.dex
+*.jar
+*.apk
+*.aab
+*.idsig
+.apk_build/
+.apk_gen/
+
+# Cargo targets and staged binaries
+/target/
+host/qhen_ota_build/qhen_ota_build
+host/qhen_serve/qhen_serve
+host/qhen_validate/qhen_validate
+android/qhen_init/qhen_init
+android/qhen_unlock_init/qhen_unlock_init
+android/qhen_unlock/qhen_unlock
+android/qhen_pup_decrypt/qhen_pup_decrypt
+android/qhen_kmod/build/
+
+# OTA packages & partition images
+*.img
+*.pup
+*.zip
+
+# Editor / Python / OS noise
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+*.swp
+*~
+*.log

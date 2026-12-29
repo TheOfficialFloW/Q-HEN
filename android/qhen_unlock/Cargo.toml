@@ -1,0 +1,30 @@
+[package]
+name = "qhen_unlock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "qhen_unlock"
+path = "src/lib.rs"
+
+[[bin]]
+name = "qhen_unlock"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+libc.workspace = true
+qhen_avb = { workspace = true, features = ["sign"] }
+qhen_bootimg = { workspace = true, features = ["sign"] }
+qhen_emmc = { workspace = true, features = ["rpmb"] }
+qhen_gpt.workspace = true
+qhen_init_bin.workspace = true
+qhen_lp.workspace = true
+qhen_patch = { workspace = true, features = ["otacerts", "recovery"] }
+qhen_sys = { workspace = true, features = ["crc", "sha"] }
+
+[dev-dependencies]
+qhen_testutil = { workspace = true, features = ["avb", "bootimg", "elf", "ext4", "gpt", "lp"] }
+tempfile.workspace = true
+zip.workspace = true

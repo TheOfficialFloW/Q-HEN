@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="36dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
+
+    <!-- Fixed width keeps all five band sliders aligned while fitting longer localized labels
+         (such as French Médiums) on a single line. -->
+    <TextView
+        android:id="@+id/pslink_eq_band_label"
+        android:layout_width="76dp"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif"
+        android:textSize="14sp"
+        android:textColor="@color/pslink_text_primary" />
+
+    <SeekBar
+        android:id="@+id/pslink_eq_band_slider"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:max="12"
+        android:progress="6"
+        android:enabled="false" />
+
+    <TextView
+        android:id="@+id/pslink_eq_band_value"
+        android:layout_width="32dp"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:fontFamily="sans-serif"
+        android:textSize="14sp"
+        android:textColor="@color/pslink_text_secondary" />
+</LinearLayout>

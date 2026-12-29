@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.QHen.PsLink.Base" parent="@android:style/Theme.DeviceDefault.Settings">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:colorBackground">@color/pslink_bg</item>
+        <item name="android:windowBackground">@color/pslink_bg</item>
+        <item name="android:statusBarColor">@color/pslink_bg</item>
+        <item name="android:textColorPrimary">@color/pslink_text_primary</item>
+        <item name="android:textColorSecondary">@color/pslink_text_secondary</item>
+        <item name="android:textColorTertiary">@color/pslink_outline</item>
+        <item name="android:colorAccent">@color/pslink_primary</item>
+        <item name="android:colorError">@color/pslink_error</item>
+        <item name="android:listPreferredItemHeight">72dp</item>
+        <item name="android:listPreferredItemPaddingStart">24dp</item>
+        <item name="android:listPreferredItemPaddingEnd">16dp</item>
+        <item name="android:homeAsUpIndicator">@drawable/ic_pslink_arrow_back</item>
+        <item name="android:alertDialogTheme">@style/Theme.QHen.PsLink.Dialog</item>
+        <item name="android:dialogCornerRadius">28dp</item>
+    </style>
+
+    <style name="Theme.QHen.PsLink" parent="Theme.QHen.PsLink.Base">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.QHen.PsLink.Dialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+        <item name="android:colorBackground">@color/pslink_dialog_bg</item>
+        <item name="android:colorBackgroundFloating">@color/pslink_dialog_bg</item>
+        <item name="android:colorAccent">@color/pslink_primary</item>
+        <item name="android:colorError">@color/pslink_error</item>
+        <item name="android:textColorPrimary">@color/pslink_text_primary</item>
+        <item name="android:textColorSecondary">@color/pslink_text_secondary</item>
+        <item name="android:dialogCornerRadius">28dp</item>
+        <item name="android:clipChildren">true</item>
+        <item name="android:clipToPadding">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+
+    <!-- Matches SettingsLib preference_category_material and TextAppearance.CategoryTitle. -->
+    <style name="PsLinkCategoryTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">16dp</item>
+        <item name="android:paddingStart">24dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/pslink_primary</item>
+        <item name="android:textAlignment">viewStart</item>
+    </style>
+
+    <!-- Matches SettingsLib settingslib_preference row container. -->
+    <style name="PsLinkPreferenceRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">?android:attr/listPreferredItemHeightSmall</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:baselineAligned">false</item>
+        <item name="android:paddingStart">24dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:clipToPadding">false</item>
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+    </style>
+
+    <style name="PsLinkPreferenceRow.ReadOnly" parent="PsLinkPreferenceRow">
+        <item name="android:background">@null</item>
+    </style>
+
+    <!-- Matches SettingsLib settingslib_icon_frame (48dp column so text aligns at 72dp). -->
+    <style name="PsLinkIconFrame">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:gravity">start|center_vertical</item>
+    </style>
+
+    <!-- Matches SettingsLib settingslib_preference_frame. -->
+    <style name="PsLinkPreferenceTextFrame">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingTop">16dp</item>
+        <item name="android:paddingBottom">16dp</item>
+    </style>
+
+    <!-- Matches TextAppearance.PreferenceTitle.SettingsLib. -->
+    <style name="PsLinkPreferenceTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textColor">@color/pslink_text_primary</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textAlignment">viewStart</item>
+    </style>
+
+    <!-- Matches PreferenceSummaryTextStyle. -->
+    <style name="PsLinkPreferenceSummary">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/pslink_text_secondary</item>
+        <item name="android:maxLines">10</item>
+        <item name="android:textAlignment">viewStart</item>
+    </style>
+
+    <!-- Matches full-width SettingsLib list divider. -->
+    <style name="PsLinkDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">@color/pslink_divider</item>
+    </style>
+
+    <!-- Matches SettingsLib preference_footer container. -->
+    <style name="PsLinkFooter">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">72dp</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingStart">24dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:clipToPadding">false</item>
+    </style>
+</resources>

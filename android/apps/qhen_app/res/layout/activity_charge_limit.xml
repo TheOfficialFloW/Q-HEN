@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/charge_limit_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/pslink_bg">
+
+    <!-- Scrollable preference list positioned below the pinned Toolbar so scrolled rows clip cleanly. -->
+    <ScrollView
+        android:id="@+id/charge_limit_scroll_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="?android:attr/actionBarSize"
+        android:fillViewport="true"
+        android:clipChildren="true"
+        android:clipToPadding="false"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <!-- Reserves the expanded header space below the pinned Toolbar (179dp - 64dp default;
+                 adjusted dynamically in SettingsHeaderHelper for the resolved actionBarSize). -->
+            <View
+                android:id="@+id/charge_limit_header_spacer"
+                android:layout_width="match_parent"
+                android:layout_height="115dp"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:id="@+id/charge_limit_options"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <!-- Informational footer matching SettingsLib preference_footer.xml. -->
+            <LinearLayout style="@style/PsLinkFooter">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:paddingTop="16dp"
+                    android:paddingBottom="4dp"
+                    android:paddingEnd="12dp"
+                    android:gravity="start|top">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_pslink_info_outline"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="16dp"
+                    android:paddingBottom="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="@string/charge_limit_footer"
+                    android:textSize="14sp"
+                    android:textColor="@color/pslink_text_secondary"
+                    android:textAlignment="viewStart" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <include layout="@layout/include_settings_header" />
+</FrameLayout>

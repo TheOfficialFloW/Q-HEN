@@ -1,0 +1,25 @@
+[package]
+name = "qhen_init"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "qhen_init"
+path = "src/lib.rs"
+
+[[bin]]
+name = "qhen_init"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+qhen_bootimg.workspace = true
+qhen_emmc.workspace = true
+qhen_gpt.workspace = true
+qhen_patch.workspace = true
+qhen_sys = { workspace = true, features = ["crc"] }
+
+[dev-dependencies]
+qhen_testutil = { workspace = true, features = ["gpt"] }
+tempfile.workspace = true

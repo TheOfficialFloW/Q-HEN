@@ -1,0 +1,23 @@
+[package]
+name = "qhen_pup_decrypt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "qhen_pup_decrypt"
+path = "src/lib.rs"
+
+[[bin]]
+name = "qhen_pup_decrypt"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+libc.workspace = true
+qhen_sys.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+qhen_testutil = { workspace = true, features = ["http"] }
+tempfile.workspace = true

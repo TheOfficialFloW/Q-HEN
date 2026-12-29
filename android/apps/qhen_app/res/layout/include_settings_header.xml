@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Collapsing toolbar matching SettingsLib (179dp expanded height, 137dp scrim trigger).
+     The container and lower layers are non-clickable so touches below the pinned Toolbar
+     pass directly through to the ScrollView. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settings_header"
+    android:layout_width="match_parent"
+    android:layout_height="179dp"
+    android:clipChildren="true"
+    android:clickable="false"
+    android:focusable="false">
+
+    <View
+        android:id="@+id/settings_header_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/pslink_bg"
+        android:importantForAccessibility="no" />
+
+    <View
+        android:id="@+id/settings_header_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/pslink_surface_header"
+        android:alpha="0"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/settings_expanded_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp"
+        android:fontFamily="sans-serif"
+        android:textSize="36dp"
+        android:textColor="@color/pslink_on_surface"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textAlignment="viewStart" />
+
+    <Toolbar
+        android:id="@+id/settings_toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?android:attr/actionBarSize"
+        android:background="@android:color/transparent"
+        android:navigationIcon="@drawable/ic_pslink_arrow_back"
+        android:navigationContentDescription="@string/pslink_navigate_up"
+        android:clickable="true"
+        android:focusable="false">
+
+        <TextView
+            android:id="@+id/settings_collapsed_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|center_vertical"
+            android:fontFamily="sans-serif"
+            android:textSize="20dp"
+            android:textColor="@color/pslink_on_surface"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:alpha="0"
+            android:importantForAccessibility="no" />
+    </Toolbar>
+</FrameLayout>
