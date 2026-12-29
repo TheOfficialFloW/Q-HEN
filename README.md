@@ -11,6 +11,18 @@ Q-HEN lets you unlock your PlayStation Portal and install an **Android 15 Generi
 > - **Supported models:** Original PlayStation Portal (`CFI-Y1000` / `CFI-Y1001` / `CFI-Y1016`). Newer 128 GB models (`CFI-Y2100` / `CFI-Y2105` / `CFIJ-18100`) are **not** supported.
 > - **Requires firmware `7.3.0` (October 8, 2026) or earlier:** The eMudhra MITM vulnerability used for untrusted JavaScript code execution was patched in `7.3.2`, and the ABL bootloader unlock vulnerability ([`07665c08352d`](https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/commit/07665c08352d0051a627d5b42ae0ad1487f29afc)) was patched in `8.0.0`. Factory-sealed devices typically ship on `5.1.0` (or `1.0.0` on earlier models).
 
+## Specifications
+
+| Component | Details |
+| :--- | :--- |
+| **SoC** | Qualcomm Snapdragon SG4150P |
+| **CPU** | 8-core aarch64 (4× 300 MHz – 1.90 GHz + 4× 300 MHz – 2.40 GHz) |
+| **GPU** | Qualcomm Adreno 610 (320 MHz – 1.11 GHz) |
+| **RAM** | 4 GB |
+| **Storage** | eMMC (~6.3 GB usable) |
+| **Display** | 1920 × 1080, 60 Hz, 500 nits |
+| **OS / Kernel** | Android 15 (Linux 5.15.74) |
+
 ## Features
 
 - **Android 15 GSI:** Full Android app support with ~6 GB of usable storage.
@@ -248,6 +260,11 @@ Only the following partitions are safe to flash or erase (when Q-HEN is already 
 - `vbmeta_system` (`vbmeta_system_a`, `vbmeta_system_b`)
 - `userdata`
 - `cache`
+
+## Credits
+
+- **Sy1ens** ([@sy1ens](https://x.com/sy1ens))
+- **Redmoneydash**
 
 ## Discord
 
