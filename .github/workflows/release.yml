@@ -1,0 +1,169 @@
+name: Build and Release Q-HEN
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ARCHIVE_NAME: "qhen-build.tar.gz"
+
+jobs:
+  build:
+    name: Build Q-HEN (Docker)
+    runs-on: ubuntu-24.04
+    outputs:
+      archive_name: ${{ steps.package.outputs.archive_name }}
+      archive_sha256: ${{ steps.package.outputs.archive_sha256 }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and export artifacts via Dockerfile
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/out"
+          mkdir -p "${out_dir}"
+          docker buildx build \
+            --target export \
+            --output "type=local,dest=${out_dir}" \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            .
+
+      - name: Package build directory
+        id: package
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/out"
+          pkg_dir="${RUNNER_TEMP}/pkg"
+          archive_path="${pkg_dir}/${ARCHIVE_NAME}"
+
+          test -d "${out_dir}/build/host"
+          test -d "${out_dir}/build/android"
+          mkdir -p "${pkg_dir}"
+
+          tar -C "${out_dir}" -czf "${archive_path}" build
+          archive_sha256="$(sha256sum "${archive_path}" | awk '{ print $1 }')"
+
+          echo "[+] Exported files:"
+          find "${out_dir}/build" -type f | sort
+          echo "[+] Packaged: ${archive_path}"
+          ls -lh "${archive_path}"
+          echo "${archive_sha256}  ${ARCHIVE_NAME}"
+
+          {
+            echo "archive_path=${archive_path}"
+            echo "archive_name=${ARCHIVE_NAME}"
+            echo "archive_sha256=${archive_sha256}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Upload build archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qhen-build
+          path: ${{ steps.package.outputs.archive_path }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARCHIVE_NAME: ${{ needs.build.outputs.archive_name }}
+      ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
+
+    steps:
+      - name: Download build archive artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: qhen-build
+          path: ${{ runner.temp }}/release
+
+      - name: Publish GitHub Release
+        run: |
+          set -euo pipefail
+          release_dir="${RUNNER_TEMP}/release"
+          archive_path="${release_dir}/${ARCHIVE_NAME}"
+          sha_path="${archive_path}.sha256"
+          notes_path="${RUNNER_TEMP}/release-notes.md"
+          short_sha="${GITHUB_SHA:0:7}"
+
+          test -f "${archive_path}"
+          actual_sha256="$(sha256sum "${archive_path}" | awk '{ print $1 }')"
+          if [[ "${actual_sha256}" != "${ARCHIVE_SHA256}" ]]; then
+            echo "[-] SHA-256 mismatch for ${ARCHIVE_NAME}: got ${actual_sha256}, expected ${ARCHIVE_SHA256}" >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "${actual_sha256}" "${ARCHIVE_NAME}" > "${sha_path}"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            tag="${GITHUB_REF_NAME}"
+            title="Q-HEN ${tag}"
+          else
+            tag="latest"
+            title="Q-HEN (${short_sha})"
+          fi
+
+          file_list="$(tar -tzf "${archive_path}" | grep -v '/$' | sort | sed 's/^/- `/' | sed 's/$/`/')"
+          cat > "${notes_path}" <<EOF
+          Automated Q-HEN Docker build (\`build/host/\` and \`build/android/\`).
+
+          - **Commit**: \`${GITHUB_SHA}\`
+          - **Archive**: \`${ARCHIVE_NAME}\`
+          - **Archive SHA-256**: \`${actual_sha256}\`
+
+          ### Contents
+          ${file_list}
+          EOF
+
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "[*] Updating existing release: ${tag}"
+            if [[ "${tag}" == "latest" ]]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" \
+                -f sha="${GITHUB_SHA}" -F force=true >/dev/null
+            fi
+            stale_assets="$(gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" \
+              --json assets --jq '.assets[].name')"
+            while IFS= read -r asset_name; do
+              [[ -n "${asset_name}" ]] || continue
+              if [[ "${asset_name}" != "${ARCHIVE_NAME}" && "${asset_name}" != "${ARCHIVE_NAME}.sha256" ]]; then
+                gh release delete-asset "${tag}" "${asset_name}" \
+                  --repo "${GITHUB_REPOSITORY}" --yes
+              fi
+            done <<< "${stale_assets}"
+            gh release upload "${tag}" "${archive_path}" "${sha_path}" \
+              --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${tag}" --repo "${GITHUB_REPOSITORY}" \
+              --title "${title}" --notes-file "${notes_path}" \
+              --target "${GITHUB_SHA}" --prerelease=false --latest
+          else
+            echo "[*] Creating release: ${tag}"
+            gh release create "${tag}" "${archive_path}" "${sha_path}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "${title}" \
+              --notes-file "${notes_path}" \
+              --latest
+          fi
+          echo "[+] Published release ${tag} with ${ARCHIVE_NAME} and ${ARCHIVE_NAME}.sha256"
