@@ -117,16 +117,18 @@ Stage `build/www_fw73/` from `7_3_0_WIP/` and inject your local `~/.android/adbk
 
 ```bash
 adb start-server
-python3 -c '
-import pathlib, re, sys
-root = pathlib.Path("psportal-6.0.0-root")
-sys.path.insert(0, str(root / "tools"))
+python3 - <<'EOF'
+import pathlib, sys
+sys.path.insert(0, "psportal-6.0.0-root/tools")
 import build_and_flash as bf
-variant = bf.stage_fw73_variant(with_apk=False)
+d = bf.stage_fw73_variant(with_apk=False)
 key = (pathlib.Path.home() / ".android/adbkey.pub").read_text().strip()
-p = variant / "root_adb_payload.js"
-p.write_text(re.sub(r"(adbPubKey:\s*\")[^\"]*(\")", rf"\g<1>{key}\g<2>", p.read_text(), count=1))
-'
+p = d / "root_adb_payload.js"
+p.write_text(p.read_text().replace("__ADB_PUB_KEY__", key, 1))
+r = d / "root_adb.js"
+cmd = 'F=/dev/__properties__/u:object_r:build_prop:s0; O=$(grep -abom1 ro.debuggable $F); [ $O ] && printf 1 | dd of=$F bs=1 seek=$((${O%%:*}-92)) conv=notrunc'
+r.write_text(r.read_text().replace('"#!/system/bin/sh",', f'"#!/system/bin/sh", "{cmd}",', 1))
+EOF
 ```
 
 ### Connect the PlayStation Portal

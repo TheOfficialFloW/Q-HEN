@@ -55,10 +55,6 @@ bool dualsense_screen_on(void);
 u32 quiet_therm_init(const char *ref_zone, struct quiet_proxy_slot *slots,
 		     unsigned int slot_count);
 
-/* USB hub PM/wakelock coordination (platform/<platform>/usb_hub.c). */
-bool hub_init(void);
-bool hub_wakelock_active(void);
-
 /* Platform-specific subsystem setup (platform/<platform>/platform.c). */
 void platform_init(char *status_buf, size_t status_sz);
 

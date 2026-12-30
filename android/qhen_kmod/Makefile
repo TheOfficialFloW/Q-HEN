@@ -1,8 +1,8 @@
 QHEN_ROOT := $(abspath ../..)
 PLATFORMS := $(sort $(patsubst platform/%/sources.mk,%,$(wildcard platform/*/sources.mk)))
 
-COMMON_SRCS := main.c ksyms.c dualsense.c thermal.c usb_hub_core.c
-COMMON_HDRS := qhen.h dualsense.h usb_hub_core.h
+COMMON_SRCS := main.c ksyms.c dualsense.c thermal.c
+COMMON_HDRS := qhen.h dualsense.h
 
 upper = $(shell printf '%s' '$(1)' | tr '[:lower:]' '[:upper:]')
 kheaders_var = KHEADERS_$(call upper,$(1))
