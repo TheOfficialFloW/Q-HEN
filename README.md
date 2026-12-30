@@ -19,7 +19,7 @@ Q-HEN lets you unlock your PlayStation Portal and install an **Android 15 Generi
 | **CPU** | 8-core aarch64 (4× 300 MHz – 1.90 GHz + 4× 300 MHz – 2.40 GHz) |
 | **GPU** | Qualcomm Adreno 610 (320 MHz – 1.11 GHz) |
 | **RAM** | 4 GB |
-| **Storage** | eMMC (~6.3 GB usable) |
+| **Storage** | 16 GB eMMC (~6.3 GB usable) |
 | **Display** | 1920 × 1080, 60 Hz, 500 nits |
 | **OS / Kernel** | Android 15 (Linux 5.15.74) |
 
@@ -28,7 +28,7 @@ Q-HEN lets you unlock your PlayStation Portal and install an **Android 15 Generi
 - **Android 15 GSI:** Full Android app support with ~6 GB of usable storage.
 - **Bluetooth:** Wireless audio, controllers, keyboards, and mice.
 - **DualSense:** Full gamepad input, dual virtual touchpads, rumble, RGB lightbar tile, and mic-mute LED sync.
-- **PlayStation Link:** Native PULSE Explore / Elite support (battery, volume, sidetone, EQ, and firmware updates).
+- **PlayStation Link:** Native PULSE Explore / Elite support.
 - **Recovery menu:** Accessible at boot by holding **Volume Up**.
 
 ## Prerequisites
@@ -113,7 +113,7 @@ Clone the exploit repository:
 git clone https://github.com/milh0usec/psportal-6.0.0-root
 ```
 
-Stage `build/www_fw73/` from `7_3_0_WIP/`, inject your local `~/.android/adbkey.pub`, and set `ro.debuggable=1` so `adb root` works:
+Stage `build/www_fw73/` from `7_3_0_WIP/` and inject your local `~/.android/adbkey.pub`:
 
 ```bash
 adb start-server
@@ -126,15 +126,6 @@ variant = bf.stage_fw73_variant(with_apk=False)
 key = (pathlib.Path.home() / ".android/adbkey.pub").read_text().strip()
 p = variant / "root_adb_payload.js"
 p.write_text(re.sub(r"(adbPubKey:\s*\")[^\"]*(\")", rf"\g<1>{key}\g<2>", p.read_text(), count=1))
-r = variant / "root_adb.js"
-r.write_text(r.read_text().replace(
-    "\"#!/system/bin/sh\",",
-    "\"#!/system/bin/sh\",\n"
-    "          \"F=/dev/__properties__/u:object_r:build_prop:s0; O=$(grep -a -b -o ro.debuggable $F | head -1 | cut -d: -f1); case $O in \\\"\\\"|*[!0-9]*) O=0;; esac; if [ $O -gt 92 ]; then printf 1 | dd of=$F bs=1 seek=$((O-92)) conv=notrunc; fi\",",
-    1,
-))
-idx = variant / "index.html"
-idx.write_text(idx.read_text().replace("v=20261224v267", "v=20261229v269"))
 '
 ```
 
@@ -240,7 +231,7 @@ If you are updating an existing Q-HEN installation and want to keep your user da
 
 ### Install Q-HEN Android 15 GSI
 
-Reboot the PlayStation Portal while holding **Volume Up** to enter Android recovery. Use **Volume Up** / **Volume Down** to navigate and the **Power** button to select **Apply update → Apply from ADB**, then sideload the GSI OTA:
+Reboot the PlayStation Portal (with USB unplugged) while holding **Volume Up** to enter Android recovery. Once in recovery, connect it to your host over USB, use **Volume Up** / **Volume Down** to navigate and the **Power** button to select **Apply update from ADB**, then sideload the GSI OTA:
 
 ```bash
 adb sideload PS_Portal_remote_player_8.0.0_gsi.zip
