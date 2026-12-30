@@ -253,6 +253,25 @@ adb sideload PS_Portal_remote_player_8.0.0_gsi.zip
 
 Enjoy Android on your PlayStation Portal!
 
+## Returning to Stock Firmware
+
+To return to stock `8.0.0` PlayStation Portal OS while retaining your bootloader unlock and Q-HEN recovery, build a signed stock OTA with `--stock`:
+
+```bash
+./build/host/qhen_ota_build --stock \
+    -i PS_Portal_remote_player_8.0.0.zip \
+    -o PS_Portal_remote_player_8.0.0_stock.zip
+```
+
+Then reboot into Q-HEN recovery (hold **Volume Up** with USB unplugged), connect USB, select **Apply update from ADB**, and sideload it:
+
+```bash
+adb sideload PS_Portal_remote_player_8.0.0_stock.zip
+```
+
+> [!CAUTION]
+> Passing `--unpatched` together with `--stock` builds an unpatched stock OTA. Installing it will **permanently remove the unlock and Q-HEN recovery**, and you will **not be able to return to Q-HEN**.
+
 ## Important Warnings
 
 There is **no public EDL firehose** for the PlayStation Portal and **no bootloader fastboot** (`ABL` does not support `fastboot flash` or `fastboot boot`). Q-HEN's Android recovery (including userspace `fastbootd` and root `adb`) only works because our patched `init_boot` + `vbmeta` chain intercepts **Volume Up** at boot and loads the patched recovery ramdisk in memory.
