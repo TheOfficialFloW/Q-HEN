@@ -90,9 +90,7 @@ u32 quiet_therm_init(const char *ref_zone,
 		/* Only patch per-zone heap-cloned ops (from thermal_of), never rodata. */
 		if (!tz->ops || !virt_addr_valid(tz->ops) || !tz->ops->get_temp ||
 		    tz->ops->get_temp == proxy_quiet_get_temp ||
-		    shares_thermal_ops(tz, src_tz, slots, idx) ||
-		    !kcfi_check(tz->ops->get_temp, proxy_quiet_get_temp,
-				slot->name, NULL)) {
+		    shares_thermal_ops(tz, src_tz, slots, idx)) {
 			mutex_unlock(&tz->lock);
 			continue;
 		}

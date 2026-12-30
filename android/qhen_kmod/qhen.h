@@ -25,24 +25,6 @@ struct mutex *get_ps_devices_lock(void);
 struct bus_type *get_hid_bus_type(void);
 
 /*
- * Linux 6.1+ uses kCFI (-fsanitize=kcfi), which emits a 4-byte type-ID hash
- * immediately before each address-taken function. Older kernels (such as 5.15)
- * use cross-DSO CFI jump tables with no preamble hash to compare.
- */
-#if IS_ENABLED(CONFIG_CFI_CLANG) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
-bool kcfi_check(const void *orig_fn, const void *hook_fn,
-		const char *label, u32 *hash_out);
-#else
-static inline bool kcfi_check(const void *orig_fn, const void *hook_fn,
-			      const char *label, u32 *hash_out)
-{
-	if (hash_out)
-		*hash_out = 0;
-	return true;
-}
-#endif
-
-/*
  * DualSense force-feedback, stick deadzones, LEDs, and /sys/kernel/qhen
  * (dualsense.c).
  */

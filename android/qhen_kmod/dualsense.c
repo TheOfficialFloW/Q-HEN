@@ -31,6 +31,7 @@
 #include <linux/list.h>
 #include <linux/mutex.h>
 #include <linux/notifier.h>
+#include <linux/power_supply.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
@@ -301,6 +302,19 @@ static int retrofit_gamepad_dev(struct input_dev *dev)
 	return rc;
 }
 
+static int internal_ds_battery_get_property(struct power_supply *psy,
+					    enum power_supply_property psp,
+					    union power_supply_propval *val)
+{
+	switch (psp) {
+	case POWER_SUPPLY_PROP_STATUS:   val->intval = POWER_SUPPLY_STATUS_FULL; return 0;
+	case POWER_SUPPLY_PROP_PRESENT:  val->intval = 1; return 0;
+	case POWER_SUPPLY_PROP_CAPACITY: val->intval = 100; return 0;
+	case POWER_SUPPLY_PROP_SCOPE:    val->intval = POWER_SUPPLY_SCOPE_DEVICE; return 0;
+	default:                         return -EINVAL;
+	}
+}
+
 /*
  * Idempotently configures every live hid-playstation DualSense entry under
  * ps_devices_lock (lock order: ps_devices_lock -> dev->mutex). Walking
@@ -327,6 +341,14 @@ static u32 scan_existing_controllers(void)
 		    !is_supported_ds_product(ps_dev->hdev->product))
 			continue;
 		ds = container_of(ps_dev, struct dualsense, base);
+		if (is_internal_ds_dev(ps_dev->hdev) &&
+		    !IS_ERR_OR_NULL(ps_dev->battery) &&
+		    ps_dev->battery->desc == &ps_dev->battery_desc &&
+		    ps_dev->battery_desc.get_property != internal_ds_battery_get_property) {
+			WRITE_ONCE(ps_dev->battery_desc.get_property,
+				   internal_ds_battery_get_property);
+			power_supply_changed(ps_dev->battery);
+		}
 		platform_ds_attach_locked(ps_dev);
 		gamepad = READ_ONCE(ds->gamepad);
 		if (!IS_ERR_OR_NULL(gamepad) &&

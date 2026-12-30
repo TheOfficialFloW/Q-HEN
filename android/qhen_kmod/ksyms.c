@@ -67,37 +67,3 @@ bool resolve_symbols(void)
 
 	return g_ps_devices_list && g_ps_devices_lock && g_hid_bus_type;
 }
-
-#if IS_ENABLED(CONFIG_CFI_CLANG) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
-/*
- * Reads the kCFI type-ID hash emitted immediately before orig_fn and hook_fn
- * using a fault-safe copy, returning true only when both reads succeed and the
- * hashes match.
- */
-bool kcfi_check(const void *orig_fn, const void *hook_fn,
-		const char *label, u32 *hash_out)
-{
-	const u8 *orig_ptr = orig_fn;
-	const u8 *hook_ptr = hook_fn;
-	u32 orig_hash = 0;
-	u32 hook_hash = 0;
-	long orig_rc;
-	long hook_rc;
-
-	orig_rc = copy_from_kernel_nofault(&orig_hash,
-					   orig_ptr - sizeof(orig_hash),
-					   sizeof(orig_hash));
-	hook_rc = copy_from_kernel_nofault(&hook_hash,
-					   hook_ptr - sizeof(hook_hash),
-					   sizeof(hook_hash));
-	if (orig_rc == 0 && hook_rc == 0 && orig_hash == hook_hash) {
-		if (hash_out)
-			*hash_out = hook_hash;
-		return true;
-	}
-
-	pr_warn("[qhen] %s kCFI mismatch (orig: 0x%08x, hook: 0x%08x)\n",
-		label, orig_hash, hook_hash);
-	return false;
-}
-#endif

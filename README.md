@@ -253,6 +253,28 @@ adb sideload PS_Portal_remote_player_8.0.0_gsi.zip
 
 Enjoy Android on your PlayStation Portal!
 
+## Updating Q-HEN GSI via `fastbootd`
+
+> [!IMPORTANT]
+> This method is only supported when updating an **existing Q-HEN GSI** installation on the same base firmware version (do **not** use it when switching from stock firmware to GSI).
+
+Build only `system.img` and `vbmeta_system.img` with `--images`:
+
+```bash
+./build/host/qhen_ota_build --gsi --images \
+    -i PS_Portal_remote_player_8.0.0.zip \
+    -o gsi_images
+```
+
+Connect the PlayStation Portal over USB, reboot into userspace `fastbootd`, and flash the images:
+
+```bash
+adb reboot fastboot
+fastboot flash system gsi_images/system.img
+fastboot flash vbmeta_system gsi_images/vbmeta_system.img
+fastboot reboot
+```
+
 ## Returning to Stock Firmware
 
 To return to stock `8.0.0` PlayStation Portal OS while retaining your bootloader unlock and Q-HEN recovery, build a signed stock OTA with `--stock`:
@@ -272,11 +294,17 @@ adb sideload PS_Portal_remote_player_8.0.0_stock.zip
 > [!CAUTION]
 > Passing `--unpatched` together with `--stock` builds an unpatched stock OTA. Installing it will **permanently remove the unlock and Q-HEN recovery**, and you will **not be able to return to Q-HEN**.
 
+## Mesa Turnip Driver
+
+Prebuilt Mesa Turnip Vulkan driver packages for the PlayStation Portal's Adreno 610 GPU — which can improve compatibility and boost performance in emulators that support custom Vulkan drivers — are available at [TheOfficialFloW/mesa](https://github.com/TheOfficialFloW/mesa) ([latest release](https://github.com/TheOfficialFloW/mesa/releases/latest)).
+
 ## Important Warnings
 
 There is **no public EDL firehose** for the PlayStation Portal and **no bootloader fastboot** (`ABL` does not support `fastboot flash` or `fastboot boot`). Q-HEN's Android recovery (including userspace `fastbootd` and root `adb`) only works because our patched `init_boot` + `vbmeta` chain intercepts **Volume Up** at boot and loads the patched recovery ramdisk in memory.
 
 Because there is no EDL firehose or bootloader fastboot to recover from a brick, **never** flash or erase bootloader, firmware, AVB, kernel, or vendor partitions (`vbmeta`, `init_boot`, `recovery`, `boot`, `vendor_boot`, `dtbo`, `vendor`, `abl`, `xbl`, `tz`, `super`, `misc`, etc.) over `fastbootd` or `adb`. Overwriting or breaking AVB verification on `vbmeta`, `init_boot`, `recovery`, `boot`, `vendor_boot`, `dtbo`, or `vendor` will permanently lock you out of recovery and brick the device.
+
+Also **never** manually switch A/B slots (e.g. via `fastboot set_active` or `bootctl`): if Q-HEN's patched `init_boot` / recovery is not installed on the other slot, switching to it can lock you out of recovery.
 
 Only the following partitions are safe to flash or erase (when Q-HEN is already installed on the same base firmware version):
 
@@ -287,8 +315,7 @@ Only the following partitions are safe to flash or erase (when Q-HEN is already 
 
 ## Credits
 
-- **Sy1ens** ([@sy1ens](https://x.com/sy1ens))
-- **Redmoneydash**
+Thanks to [sy1ens](https://x.com/sy1ens) and [redmoneydash](https://github.com/Redmoneydash) for qLiteOut.
 
 ## Discord
 
