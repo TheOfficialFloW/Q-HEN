@@ -38,10 +38,7 @@ android/qhen_kmod/build/
 **/*.idsig
 
 # Staged release binaries
-host/qhen_ota_build/qhen_ota_build
-host/qhen_serve/qhen_serve
-host/qhen_validate/qhen_validate
-android/qhen_*/qhen_*
+/build/
 
 # OTA packages & partition images
 **/*.img

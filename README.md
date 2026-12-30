@@ -137,12 +137,12 @@ EOF
 
 #### Variant 1: Wi-Fi AP Mode (Recommended)
 
-Use this if your host has a Wi-Fi adapter that supports AP mode:
+Use this if your host has a dedicated AP-capable Wi-Fi adapter (e.g., a USB Wi-Fi dongle) while keeping another interface (such as Ethernet) with a working internet connection:
 
 1. Start `qhen_serve` to create the **`Q-HEN`** access point (`10.42.0.1/24`):
 
    ```bash
-   sudo ./host/qhen_serve/qhen_serve --web-dir psportal-6.0.0-root/build/www_fw73
+   sudo ./build/host/qhen_serve --web-dir psportal-6.0.0-root/build/www_fw73
    ```
 
 2. On the PlayStation Portal, open **Settings → Network → Set Up Internet Connection** and connect to the **`Q-HEN`** access point.
@@ -154,7 +154,7 @@ Use this if your host does not have an AP-capable Wi-Fi adapter and your host an
 1. Start `qhen_serve` in standalone proxy mode (listens on port `8080` by default; no `sudo` required):
 
    ```bash
-   ./host/qhen_serve/qhen_serve --proxy --web-dir psportal-6.0.0-root/build/www_fw73
+   ./build/host/qhen_serve --proxy --web-dir psportal-6.0.0-root/build/www_fw73
    ```
 
    Note the `<HOST_IP>:8080` address printed in the terminal (`[+] Configure HTTP proxy on Portal: <HOST_IP>:8080`).
@@ -177,6 +177,9 @@ If your PlayStation Portal is on an older firmware (such as factory `5.1.0` or `
 4. Let the update install and reboot.
 5. Once on `6.0.0`, stay connected through `qhen_serve` and proceed to the next step.
 
+> [!NOTE]
+> If you see `[!] Blocked PUP targeting firmware 8.0.0 (max 6.0.0): ...` in the `qhen_serve` logs, your PlayStation Portal is already on firmware `6.0.0` or newer and no update is needed — proceed directly to **Root**.
+
 ### Root
 
 1. Open the Portal's embedded browser:
@@ -195,15 +198,24 @@ If your PlayStation Portal is on an older firmware (such as factory `5.1.0` or `
 
 ### Decrypt 8.0.0 Firmware
 
-Decrypt `PS_Portal_remote_player_8.0.0.pup` on the rooted PlayStation Portal and pull the `.zip` back to your host:
+Download `PS_Portal_remote_player_8.0.0.pup` on the host, serve it to the Portal over `adb reverse` (since `qhen_serve` blocks `8.0.0` `.pup` downloads), decrypt it on the device, and pull the `.zip` back to your host:
 
 ```bash
-adb push android/qhen_pup_decrypt/qhen_pup_decrypt /data/local/tmp/
+curl -fLO http://dwc.dl.playstation.net/dwc/prod/M1zrjgm2VFNiAdesQ9RJWXY5ILZkhE0o/package/2026_1116/3443b923502bd29b5ab564c8e9b5e6772120933fd413b3c9bf1e599e8fce03bd/PS_Portal_remote_player_8.0.0.pup
+
+adb push build/android/qhen_pup_decrypt /data/local/tmp/
 adb shell chmod 755 /data/local/tmp/qhen_pup_decrypt
 
-adb shell '/data/local/tmp/qhen_pup_decrypt -i http://dwc.dl.playstation.net/dwc/prod/M1zrjgm2VFNiAdesQ9RJWXY5ILZkhE0o/package/2026_1116/3443b923502bd29b5ab564c8e9b5e6772120933fd413b3c9bf1e599e8fce03bd/PS_Portal_remote_player_8.0.0.pup -o /data/ota_package/PS_Portal_remote_player_8.0.0.zip'
-adb pull /data/ota_package/PS_Portal_remote_player_8.0.0.zip .
+adb reverse tcp:8000 tcp:8000
+python3 -m http.server 8000 --bind 127.0.0.1 &
+HTTP_PID=$!
 
+adb shell '/data/local/tmp/qhen_pup_decrypt -i http://127.0.0.1:8000/PS_Portal_remote_player_8.0.0.pup -o /data/ota_package/PS_Portal_remote_player_8.0.0.zip'
+
+kill "$HTTP_PID"
+adb reverse --remove tcp:8000
+
+adb pull /data/ota_package/PS_Portal_remote_player_8.0.0.zip .
 adb shell rm -f /data/ota_package/PS_Portal_remote_player_8.0.0.zip
 ```
 
@@ -212,7 +224,7 @@ adb shell rm -f /data/ota_package/PS_Portal_remote_player_8.0.0.zip
 Run `qhen_unlock` to unlock the bootloader and install `qhen_init` and patched recovery. The device will reboot three times automatically — **do not power off the device**:
 
 ```bash
-adb push android/qhen_unlock/qhen_unlock /data/local/tmp/
+adb push build/android/qhen_unlock /data/local/tmp/
 adb shell chmod 755 /data/local/tmp/qhen_unlock
 adb shell /data/local/tmp/qhen_unlock --install
 ```
@@ -224,12 +236,12 @@ Unlocking wipes all device data and settings. Once unlocked, your device will al
 Build the Q-HEN Android 15 GSI OTA on the host:
 
 ```bash
-./host/qhen_ota_build/qhen_ota_build --gsi \
+./build/host/qhen_ota_build --gsi \
     -i PS_Portal_remote_player_8.0.0.zip \
     -o PS_Portal_remote_player_8.0.0_gsi.zip
 ```
 
-If you are updating an existing Q-HEN installation and want to keep your user data, pass `--no-wipe`.
+If you are updating an existing Q-HEN GSI installation and want to keep your user data, pass `--no-wipe` (do **not** pass `--no-wipe` when switching from stock firmware to GSI).
 
 ### Install Q-HEN Android 15 GSI
 

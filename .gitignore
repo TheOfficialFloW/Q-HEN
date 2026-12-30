@@ -37,13 +37,7 @@ Module.symvers.old
 
 # Cargo targets and staged binaries
 /target/
-host/qhen_ota_build/qhen_ota_build
-host/qhen_serve/qhen_serve
-host/qhen_validate/qhen_validate
-android/qhen_init/qhen_init
-android/qhen_unlock_init/qhen_unlock_init
-android/qhen_unlock/qhen_unlock
-android/qhen_pup_decrypt/qhen_pup_decrypt
+/build/
 android/qhen_kmod/build/
 
 # OTA packages & partition images

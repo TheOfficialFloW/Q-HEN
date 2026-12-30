@@ -4,6 +4,8 @@ include $(QHEN_ROOT)/mk/toolchain.mk
 
 TARGET := qhen_ota_build
 HOST_OUT := $(QHEN_ROOT)/target/release/$(TARGET)
+STAGE_DIR := $(QHEN_ROOT)/build/host
+STAGE_OUT := $(STAGE_DIR)/$(TARGET)
 HOST_RUSTFLAGS ?= -C target-cpu=native
 APK_DIRS := \
 	$(QHEN_ROOT)/android/apps/qhen_app \
@@ -35,7 +37,8 @@ apks:
 overlays: apks
 
 $(TARGET): build-host
-	@cmp -s "$(HOST_OUT)" "$(TARGET)" || cp "$(HOST_OUT)" "$(TARGET)"
+	@mkdir -p "$(STAGE_DIR)"
+	@cmp -s "$(HOST_OUT)" "$(STAGE_OUT)" || { cp "$(HOST_OUT)" "$(STAGE_OUT).tmp" && mv -f "$(STAGE_OUT).tmp" "$(STAGE_OUT)"; }
 
 build-host: apks $(EXTRA_HOST_DEPS)
 	RUSTFLAGS="$(HOST_RUSTFLAGS)" "$(CARGO)" build $(CARGO_FLAGS) --release -p "$(TARGET)"
@@ -48,4 +51,4 @@ clean:
 		$(MAKE) -C "$$dir" clean || exit $$?; \
 	done
 	"$(CARGO)" clean -p "$(TARGET)"
-	@rm -f "$(TARGET)"
+	@rm -f "$(STAGE_OUT)"

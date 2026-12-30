@@ -20,10 +20,13 @@ endif
 ANDROID_RUST_CRATES := $(sort $(filter-out qhen_init qhen_unlock_init,\
 	$(patsubst android/%/Cargo.toml,%,$(wildcard android/qhen_*/Cargo.toml))))
 KMOD_PLATFORMS := $(sort $(patsubst mk/kbuild/%/profile.mk,%,$(wildcard mk/kbuild/*/profile.mk)))
+BUILD_DIR := build
+BUILD_HOST_DIR := $(BUILD_DIR)/host
+BUILD_ANDROID_DIR := $(BUILD_DIR)/android
 INIT_SRC := target/nested-init/aarch64-unknown-linux-musl/init/qhen_init
-INIT_DST := android/qhen_init/qhen_init
+INIT_DST := $(BUILD_ANDROID_DIR)/qhen_init
 UNLOCK_INIT_SRC := target/nested-unlock-init/aarch64-unknown-linux-musl/init/qhen_unlock_init
-UNLOCK_INIT_DST := android/qhen_unlock_init/qhen_unlock_init
+UNLOCK_INIT_DST := $(BUILD_ANDROID_DIR)/qhen_unlock_init
 
 APK_DIRS := \
 	android/apps/qhen_app \
@@ -47,18 +50,12 @@ FW_OVERLAY_APKS := $(sort $(patsubst android/apps/qhen_fw_overlay/res-%,\
 
 EXPORT_DIR ?=
 EXPORT_FILES := \
-	$(foreach bin,$(ANDROID_RUST_CRATES),android/$(bin)/$(bin)) \
+	$(foreach bin,$(ANDROID_RUST_CRATES),$(BUILD_ANDROID_DIR)/$(bin)) \
 	$(INIT_DST) \
 	$(UNLOCK_INIT_DST) \
-	android/apps/qhen_app/QHen.apk \
-	$(FW_OVERLAY_APKS) \
-	android/apps/qhen_settings_provider_overlay/QHenSettingsProviderOverlay.apk \
-	android/apps/qhen_sysui_overlay/QHenSystemUIOverlay.apk \
-	android/apps/qhen_wifi_overlay/QHenWifiOverlay.apk \
-	$(foreach platform,$(KMOD_PLATFORMS),android/qhen_kmod/build/$(platform)/qhen.ko) \
-	host/qhen_ota_build/qhen_ota_build \
-	host/qhen_serve/qhen_serve \
-	host/qhen_validate/qhen_validate \
+	$(BUILD_HOST_DIR)/qhen_ota_build \
+	$(BUILD_HOST_DIR)/qhen_serve \
+	$(BUILD_HOST_DIR)/qhen_validate \
 	$(EXTRA_EXPORT_FILES)
 
 .PHONY: all rust apks kmod $(addprefix kmod-,$(KMOD_PLATFORMS)) host test export print-apt-packages clean clean-kbuild
@@ -79,9 +76,10 @@ $(addprefix kmod-,$(KMOD_PLATFORMS)): kmod-%:
 rust:
 	"$(CARGO)" build $(CARGO_FLAGS) --release --target "$(ANDROID_TARGET)" \
 		-p qhen_init_bin $(addprefix -p ,$(ANDROID_RUST_CRATES))
+	@mkdir -p "$(BUILD_ANDROID_DIR)"
 	@for bin in $(ANDROID_RUST_CRATES); do \
 		src="target/$(ANDROID_TARGET)/release/$$bin"; \
-		dst="android/$$bin/$$bin"; \
+		dst="$(BUILD_ANDROID_DIR)/$$bin"; \
 		if ! cmp -s "$$src" "$$dst"; then \
 			cp "$$src" "$$dst.tmp.$$$$" && mv -f "$$dst.tmp.$$$$" "$$dst"; \
 		fi; \
@@ -98,6 +96,7 @@ host: rust $(EXTRA_HOST_DEPS) apks kmod
 	$(MAKE) -C host/qhen_serve all
 	$(MAKE) -C host/qhen_validate all
 	@if [ -f "$(INIT_SRC)" ] && ! cmp -s "$(INIT_SRC)" "$(INIT_DST)"; then \
+		mkdir -p "$(BUILD_ANDROID_DIR)"; \
 		cp "$(INIT_SRC)" "$(INIT_DST).tmp.$$$$" && mv -f "$(INIT_DST).tmp.$$$$" "$(INIT_DST)"; \
 	fi
 
@@ -135,8 +134,7 @@ print-apt-packages:
 
 clean:
 	"$(CARGO)" clean
-	@rm -f $(foreach bin,$(ANDROID_RUST_CRATES),android/$(bin)/$(bin)) \
-		"$(INIT_DST)" "$(UNLOCK_INIT_DST)" $(EXTRA_EXPORT_FILES)
+	@rm -rf "$(BUILD_DIR)" $(EXTRA_EXPORT_FILES)
 	@for dir in $(EXTRA_CLEAN_DIRS); do \
 		$(MAKE) -C "$$dir" clean || exit $$?; \
 	done
