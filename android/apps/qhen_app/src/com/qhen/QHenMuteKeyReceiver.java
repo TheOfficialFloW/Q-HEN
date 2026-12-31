@@ -21,6 +21,9 @@ public class QHenMuteKeyReceiver extends BroadcastReceiver {
     if (event == null || event.getKeyCode() != KeyEvent.KEYCODE_MUTE) {
       return;
     }
+    if (QHenApplication.isQmasterForeground()) {
+      return;
+    }
     if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
       QHenApplication.toggleHardwareMicMute();
     }

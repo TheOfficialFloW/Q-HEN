@@ -3,4 +3,11 @@
      AudioManager routing/volume, and StatusBarManager icons). -->
 <config>
     <hidden-api-whitelisted-app package="com.qhen" />
+    <hidden-api-whitelisted-app package="com.playstation.qlite.qmaster" />
+    <hidden-api-whitelisted-app package="com.playstation.qlite.services.audioservicehost" />
+    <hidden-api-whitelisted-app package="com.playstation.qlite.services.authservicehost" />
+    <hidden-api-whitelisted-app package="com.playstation.qlite.services.pushnotificationservicehost" />
+    <hidden-api-whitelisted-app package="com.playstation.qlite.systemui" />
+    <hidden-api-whitelisted-app package="com.playstation.qlite.updater" />
+    <allow-in-power-save package="com.playstation.qlite.systemui" />
 </config>

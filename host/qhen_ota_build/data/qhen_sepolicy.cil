@@ -6,6 +6,8 @@
 ; /system/etc/qhen.ko in post-fs, and restore
 ; /proc/sys/vm/watermark_scale_factor after kernel-post-boot exits.
 (allow init vendor_configs_file (file (mounton)))
+(allow init vendor_file (file (mounton)))
+(allow init vendor_hal_file (file (mounton)))
 (allow init qti_display_boot_exec (file (mounton)))
 (allow init vendor_app_file (dir (mounton)))
 (allow init self (capability (sys_module)))
@@ -79,6 +81,33 @@
 (allow platform_app qhen_ctrl_prop (file (read getattr map open)))
 (allow shell qhen_ctrl_prop (file (read getattr map open)))
 
+; Sony Qmaster / Updater / System-UI (platform_app) properties and update_engine access.
+(allow platform_app update_engine_service (service_manager (find)))
+(allow platform_app update_engine (binder (call transfer)))
+(allow platform_app update_engine (fd (use)))
+(allow update_engine platform_app (binder (call transfer)))
+(allow update_engine platform_app (fd (use)))
+(allow platform_app ota_package_file (dir (ioctl read write getattr lock open watch watch_reads add_name remove_name search)))
+(allow platform_app ota_package_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))
+(allow platform_app system_prop (file (read getattr map open)))
+
+(type sie_firmware_prop)
+(roletype object_r sie_firmware_prop)
+(typeattributeset property_type (sie_firmware_prop))
+(typeattributeset system_property_type (sie_firmware_prop))
+(typeattributeset system_internal_property_type (sie_firmware_prop))
+(type sie_upgrading_prop)
+(roletype object_r sie_upgrading_prop)
+(typeattributeset property_type (sie_upgrading_prop))
+(typeattributeset system_property_type (sie_upgrading_prop))
+(typeattributeset system_internal_property_type (sie_upgrading_prop))
+(allow platform_app sie_firmware_prop (property_service (set)))
+(allow platform_app sie_firmware_prop (file (read getattr map open)))
+(allow platform_app sie_upgrading_prop (property_service (set)))
+(allow platform_app sie_upgrading_prop (file (read getattr map open)))
+(allow shell sie_firmware_prop (file (read getattr map open)))
+(allow shell sie_upgrading_prop (file (read getattr map open)))
+
 ; Label /sys/kernel/qhen so init writes control nodes from qhen.rc while
 ; com.qhen (platform_app) only reads status and event nodes.
 (type sysfs_qhen)
@@ -112,3 +141,9 @@
 ; Profileable apps connect to @jdwp-control (allowed for adbd, denied when adbd runs as su
 ; under opt-in adb root on a user-build policy); keep appdomain -> su sockets denied.
 (dontaudit appdomain su (unix_stream_socket (connectto)))
+
+; Silence benign IDeviceInfo lookup on bengal where vendor.secd is absent.
+(type sie_deviceinfo_service)
+(roletype object_r sie_deviceinfo_service)
+(typeattributeset service_manager_type (sie_deviceinfo_service))
+(dontaudit platform_app sie_deviceinfo_service (service_manager (find)))

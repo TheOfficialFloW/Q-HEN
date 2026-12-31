@@ -712,7 +712,11 @@ pub fn validate_usb_alsa_clinit_insns(
 /// padded with NOPs to slot_len. Preserves AOSP's OUTPUT-only (1) denylist for DS4/DS4v2/DualSense
 /// while denylisting PlayStation Link adapters (054c:0fa3, 054c:0ecc) for OUTPUT | INPUT (3) so
 /// com.qhen can drive setWiredDeviceConnectionState only when a PS Link headset is linked.
-fn build_usb_alsa_is_device_denylisted(regs: u16, slot_len: usize) -> Result<Vec<u16>> {
+fn build_usb_alsa_is_device_denylisted(
+    regs: u16,
+    slot_len: usize,
+    allow_dualsense_output: bool,
+) -> Result<Vec<u16>> {
     let vid_reg = regs - 3;
     let pid_reg = regs - 2;
     let flags_reg = regs - 1;
@@ -732,14 +736,21 @@ fn build_usb_alsa_is_device_denylisted(regs: u16, slot_len: usize) -> Result<Vec
         emitter.emit_if_test(OP_IF_EQ, pid_reg, 1, lbl_check);
     }
 
-    // v2 = OUTPUT (1); match DualShock 4 v1/v2 (0x05c4, 0x09cc) and DualSense (0x0ce6).
+    // v2 = OUTPUT (1); match DualShock 4 v1/v2 (0x05c4, 0x09cc) and optionally DualSense (0x0ce6).
     emitter.emit_const_4(2, USB_DENYLIST_FLAG_OUTPUT as i8);
-    for ds4_pid in [USB_DS4_V1_PID, USB_DS4_V2_PID] {
-        emitter.emit_const_16(1, ds4_pid);
+    if allow_dualsense_output {
+        emitter.emit_const_16(1, USB_DS4_V1_PID);
         emitter.emit_if_test(OP_IF_EQ, pid_reg, 1, lbl_check);
+        emitter.emit_const_16(1, USB_DS4_V2_PID);
+        emitter.emit_if_test(OP_IF_NE, pid_reg, 1, lbl_ret);
+    } else {
+        for ds4_pid in [USB_DS4_V1_PID, USB_DS4_V2_PID] {
+            emitter.emit_const_16(1, ds4_pid);
+            emitter.emit_if_test(OP_IF_EQ, pid_reg, 1, lbl_check);
+        }
+        emitter.emit_const_16(1, USB_DUALSENSE_PID);
+        emitter.emit_if_test(OP_IF_NE, pid_reg, 1, lbl_ret);
     }
-    emitter.emit_const_16(1, USB_DUALSENSE_PID);
-    emitter.emit_if_test(OP_IF_NE, pid_reg, 1, lbl_ret);
 
     // check: if ((v2 & flags) != 0) v0 = true;
     emitter.bind_label(lbl_check);
@@ -760,6 +771,15 @@ pub fn patch_usb_alsa_is_device_denylisted_code(
     code_offset: usize,
     denylist_field_id: u16,
 ) -> Result<()> {
+    patch_usb_alsa_is_device_denylisted_code_inner(dex, code_offset, denylist_field_id, false)
+}
+
+fn patch_usb_alsa_is_device_denylisted_code_inner(
+    dex: &mut [u8],
+    code_offset: usize,
+    denylist_field_id: u16,
+    allow_dualsense_output: bool,
+) -> Result<()> {
     let hdr = read_code_header(dex, code_offset)?;
     let tries_size = read_u16(dex, code_offset + DEX_CODE_TRIES_SIZE_OFFSET)?;
     if hdr.ins != 3
@@ -775,7 +795,8 @@ pub fn patch_usb_alsa_is_device_denylisted_code(
             hdr.insns_size,
         );
     }
-    let replacement = build_usb_alsa_is_device_denylisted(hdr.regs, hdr.insns_size)?;
+    let replacement =
+        build_usb_alsa_is_device_denylisted(hdr.regs, hdr.insns_size, allow_dualsense_output)?;
     if matches_code_units(dex, hdr.insns_offset, 0, &replacement)? {
         return clear_debug_info_if_set(dex, code_offset);
     }
@@ -794,10 +815,14 @@ pub fn patch_usb_alsa_is_device_denylisted_code(
 
 /// Validates UsbAlsaManager.<clinit>'s static denylist and rewrites
 /// UsbAlsaManager.isDeviceDenylisted(III)Z in place. Keeps AOSP's OUTPUT-only denylist for
-/// DS4/DS4v2/DualSense while denylisting PlayStation Link adapters (0x054C:0x0FA3 and
-/// 0x054C:0x0ECC) for both output and input so com.qhen drives setWiredDeviceConnectionState only
-/// when a PS Link headset is linked. Idempotent.
-fn patch_usb_alsa_pslink_denylist_dex(dex: &mut [u8], tables: &DexTables) -> Result<bool> {
+/// DS4/DS4v2 (and DualSense when `allow_dualsense_output` is false) while denylisting PlayStation
+/// Link adapters (0x054C:0x0FA3 and 0x054C:0x0ECC) for both output and input so com.qhen drives
+/// setWiredDeviceConnectionState only when a PS Link headset is linked. Idempotent.
+fn patch_usb_alsa_pslink_denylist_dex(
+    dex: &mut [u8],
+    tables: &DexTables,
+    allow_dualsense_output: bool,
+) -> Result<bool> {
     if !tables.class_methods.contains_key(USB_ALSA_MANAGER_CLS) {
         return Ok(false);
     }
@@ -829,7 +854,12 @@ fn patch_usb_alsa_pslink_denylist_dex(dex: &mut [u8], tables: &DexTables) -> Res
 
     let (clinit_size, clinit_insns) = read_method_insns(dex, clinit_off)?;
     validate_usb_alsa_clinit_insns(dex, clinit_insns, clinit_size, &deny_ctors)?;
-    patch_usb_alsa_is_device_denylisted_code(dex, is_denied_off, denylist_fid)?;
+    patch_usb_alsa_is_device_denylisted_code_inner(
+        dex,
+        is_denied_off,
+        denylist_fid,
+        allow_dualsense_output,
+    )?;
     Ok(true)
 }
 
@@ -845,6 +875,17 @@ fn clear_debug_info_if_set(dex: &mut [u8], code_offset: usize) -> Result<()> {
 /// Callers must remove stale services.{art,odex,vdex} artifacts so ART runs the patched bytecode.
 /// Idempotent.
 pub fn patch_services_jar(orig_jar: &[u8]) -> Result<Vec<u8>> {
+    patch_services_jar_inner(orig_jar, false)
+}
+
+/// Same as `patch_services_jar`, but keeps DualSense (`0x0CE6`) allowed for USB audio output so
+/// Qmaster haptics can open the DualSense USB haptic endpoint while PlayStation Link adapters
+/// remain denylisted for `com.qhen`.
+pub fn patch_services_jar_for_qmaster(orig_jar: &[u8]) -> Result<Vec<u8>> {
+    patch_services_jar_inner(orig_jar, true)
+}
+
+fn patch_services_jar_inner(orig_jar: &[u8], allow_dualsense_output: bool) -> Result<Vec<u8>> {
     let mut jar_bytes = orig_jar.to_vec();
     let mut found_display_rotation = false;
     let mut found_usb_alsa = false;
@@ -857,7 +898,8 @@ pub fn patch_services_jar(orig_jar: &[u8]) -> Result<Vec<u8>> {
                 found_display_rotation |= patch_display_rotation_dex(dex_buf, tables)?;
             }
             if tables.class_methods.contains_key(USB_ALSA_MANAGER_CLS) {
-                found_usb_alsa |= patch_usb_alsa_pslink_denylist_dex(dex_buf, tables)?;
+                found_usb_alsa |=
+                    patch_usb_alsa_pslink_denylist_dex(dex_buf, tables, allow_dualsense_output)?;
             }
             Ok(())
         },

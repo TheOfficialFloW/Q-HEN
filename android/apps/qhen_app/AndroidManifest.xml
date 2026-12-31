@@ -8,9 +8,22 @@
     <uses-permission android:name="android.permission.MANAGE_USB" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="android.permission.STATUS_BAR" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+    <protected-broadcast
+        android:name="com.playstation.qlite.services.keyhandler.ACTION_PS_BUTTON_PRESS" />
+    <protected-broadcast
+        android:name="com.playstation.systemui.action.SHOW_STATUS_BAR" />
+    <protected-broadcast
+        android:name="com.playstation.systemui.action.HIDE_STATUS_BAR" />
+
+    <queries>
+        <package android:name="com.playstation.qlite.qmaster" />
+        <package android:name="com.playstation.qlite.systemui" />
+    </queries>
 
     <application
         android:name="com.qhen.QHenApplication"

@@ -233,6 +233,7 @@ pub struct DeviceProfile {
     pub vendor_vintf_manifest_target: &'static str,
     pub extra_dropped_vendor_vintf_hals: &'static [&'static str],
     pub extra_masked_vendor_vintf_fragments: &'static [&'static str],
+    pub extra_qmaster_stripped_components: &'static [&'static str],
     pub system_text_patches: &'static [SystemTextPatchSpec],
     pub extra_stopped_boot_services: &'static [&'static str],
     pub vendor_overrides: &'static [VendorOverrideSpec],

@@ -234,6 +234,7 @@ pub fn run_all(validator: &mut Validator) -> Result<()> {
     display::check_wifi_and_standby(validator, profile, &hub_mode, otg_active);
     bluetooth::check_bluetooth(validator, profile);
     apps_perf::check_qhen_apps(validator, profile);
+    apps_perf::check_qmaster_suite(validator, profile, &hub_mode);
     apps_perf::check_cpu_and_performance(validator, profile);
     apps_perf::check_thermal_subsystem(validator, profile);
     // Run runtime crash/AVC/init-error inspection last so any issue triggered by the active

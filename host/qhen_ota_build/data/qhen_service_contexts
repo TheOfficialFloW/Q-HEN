@@ -1,0 +1,2 @@
+# QHEN_SERVICE_CONTEXTS
+vendor.sie.security.deviceinfo.IDeviceInfo/default    u:object_r:sie_deviceinfo_service:s0

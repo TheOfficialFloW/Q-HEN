@@ -15,5 +15,6 @@ mod stored_zip;
 
 pub use profile::refresh_art_profile_dex_checksums;
 pub use services::{
-    SURFACE_ROTATION_90, patch_launcher3_apk, patch_services_jar, patch_settings_apk,
+    SURFACE_ROTATION_90, patch_launcher3_apk, patch_services_jar, patch_services_jar_for_qmaster,
+    patch_settings_apk,
 };

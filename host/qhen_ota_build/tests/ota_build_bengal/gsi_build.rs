@@ -135,7 +135,7 @@ fn selinux_cil_and_property_context_patches_are_idempotent() {
     ));
     assert!(cil_once.contains("(allow su packages_list_file (file (read open getattr)))"));
     assert!(!cil_once.contains("(allow appdomain su "));
-    assert!(!cil_once.contains("(allow init vendor_file "));
+    assert!(cil_once.contains("(allow init vendor_file (file (mounton)))"));
     assert!(!cil_once.contains("logpersistd_logging_prop"));
     assert!(cil_once.contains(ADB_SEPOLICY_MARKER));
     assert!(cil_once.contains(ADB_SEPOLICY_RULES));
@@ -1520,9 +1520,9 @@ fn bengal_profile_and_rc_contract() {
 fn embedded_gsi_text_assets_and_crlf_normalization_stay_lf_only() {
     use qhen_ota_build::gsi::config::{
         DUALSENSE_IDC, PRIVAPP_PERMISSIONS_QHEN_XML, QHEN_EMPTY_VINTF_MANIFEST_XML,
-        QHEN_FEATURES_XML, QHEN_PROPERTY_CONTEXTS, QHEN_SEPOLICY_CIL, QHEN_SH, QHEN_SYSCONFIG_XML,
-        QHEN_UNAVAILABLE_FEATURES_XML, SKIP_MOUNT_CFG, normalize_lf, render_qhen_sh,
-        render_qhen_sh_from_template,
+        QHEN_FEATURES_XML, QHEN_PROPERTY_CONTEXTS, QHEN_SEPOLICY_CIL, QHEN_SERVICE_CONTEXTS,
+        QHEN_SH, QHEN_SYSCONFIG_XML, QHEN_UNAVAILABLE_FEATURES_XML, SKIP_MOUNT_CFG,
+        normalize_lf, render_qhen_sh, render_qhen_sh_from_template,
     };
 
     for (name, content) in [
@@ -1530,6 +1530,7 @@ fn embedded_gsi_text_assets_and_crlf_normalization_stay_lf_only() {
         ("qhen.sh", QHEN_SH),
         ("qhen_sepolicy.cil", QHEN_SEPOLICY_CIL),
         ("qhen_property_contexts", QHEN_PROPERTY_CONTEXTS),
+        ("qhen_service_contexts", QHEN_SERVICE_CONTEXTS),
         ("dualsense.idc", DUALSENSE_IDC),
         ("privapp-permissions-qhen.xml", PRIVAPP_PERMISSIONS_QHEN_XML),
         ("qhen_empty_vintf_manifest.xml", QHEN_EMPTY_VINTF_MANIFEST_XML),

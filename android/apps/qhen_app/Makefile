@@ -4,7 +4,7 @@ GEN_EXT_SRC := $(GEN_DIR)/com/qhen/QHenExtensions.java
 PLATFORM_SRCS := $(sort $(wildcard src-*/com/qhen/*.java src-*/com/qhen/*/*.java))
 EXT_CLASSES := $(sort $(basename $(notdir $(wildcard src-*/com/qhen/*Extension.java src-*/com/qhen/*/*Extension.java))))
 JAVA_SRCS := $(sort $(wildcard src/com/qhen/*.java src/com/qhen/*/*.java)) $(PLATFORM_SRCS) $(GEN_EXT_SRC)
-STUB_SRCS := stub/android/os/SystemProperties.java
+STUB_SRCS := stub/android/app/ActivityManager.java stub/android/os/SystemProperties.java
 MIN_API := 33
 
 include ../../../mk/android_apk.mk

@@ -1,7 +1,12 @@
 # QHEN_PROPERTY_CONTEXTS
 # Scope com.qhen control properties to qhen_ctrl_prop so platform_app can
 # trigger qhen.rc actions without write access to /sys/kernel/qhen.
+ro.build.display.fw            u:object_r:build_prop:s0 exact string
+ro.sie.cdb.firmware_version    u:object_r:sie_firmware_prop:s0 exact string
+ro.sie.psw.firmware_version    u:object_r:sie_firmware_prop:s0 exact string
+sys.upgrading                  u:object_r:sie_upgrading_prop:s0 exact string
 persist.sys.qhen.lightbar      u:object_r:qhen_ctrl_prop:s0 exact string
 sys.qhen.mic_muted             u:object_r:qhen_ctrl_prop:s0 exact string
+sys.qhen.qmaster_fg            u:object_r:qhen_ctrl_prop:s0 exact string
 sys.qhen.hub_state             u:object_r:qhen_ctrl_prop:s0 exact string
 sys.qhen.usb_device_mode       u:object_r:qhen_ctrl_prop:s0 exact string

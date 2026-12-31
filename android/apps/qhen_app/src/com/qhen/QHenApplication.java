@@ -1,5 +1,7 @@
 package com.qhen;
 
+import android.app.ActivityManager;
+import android.app.AppOpsManager;
 import android.app.Application;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -16,6 +18,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.LocaleList;
 import android.os.Looper;
+import android.os.Process;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
 import android.text.TextUtils;
@@ -37,6 +40,15 @@ import java.util.Set;
  */
 public class QHenApplication extends Application {
   private static final String TAG = "QHenApplication";
+  private static final String QMASTER_PKG = "com.playstation.qlite.qmaster";
+  private static final String SYSTEM_UI_PKG = "com.playstation.qlite.systemui";
+  private static final String ACTION_SHOW_STATUS_BAR =
+      "com.playstation.systemui.action.SHOW_STATUS_BAR";
+  private static final String ACTION_HIDE_STATUS_BAR =
+      "com.playstation.systemui.action.HIDE_STATUS_BAR";
+  private static final String SONY_KEY_DISPATCH_SERVICE =
+      "com.playstation.qlite.services.audioservicehost/"
+          + "com.playstation.qlite.services.keydispatch.KeyDispatchService";
   private static final String QHEN_KEY_SERVICE = "com.qhen/.QHenKeyService";
   private static final String PSLINK_TILE_SPEC = "custom(com.qhen/.PsLinkTileService)";
   private static final String PSLINK_TILE_CLASS = "PsLinkTileService";
@@ -49,7 +61,12 @@ public class QHenApplication extends Application {
   private static final String PREF_USB_TILE_MIGRATED = "usb_qs_tile_migrated";
 
   private static volatile QHenApplication sInstance;
+  private static volatile boolean sQmasterForeground;
 
+  private volatile boolean qmasterForeground;
+  private volatile boolean qmasterSeenForeground;
+  private volatile boolean qmasterObserverRegistered;
+  private volatile int qmasterUid = Process.INVALID_UID;
   private volatile boolean micMuted;
   private volatile SharedPreferences deviceProtectedPrefs;
   private volatile PsLinkOverlay psLinkOverlay;
@@ -66,6 +83,8 @@ public class QHenApplication extends Application {
     // process starts or restarts.
     micMuted = "1".equals(QHenProps.get(QHenProps.MIC_MUTED, "0"));
     QHenProps.setAsync(QHenProps.MIC_MUTED, micMuted ? "1" : "0");
+    QHenProps.setAsync(QHenProps.QMASTER_FG, "0");
+    qmasterUid = resolveQmasterUid();
     if (QHenProps.get(QHenProps.LIGHTBAR, "").trim().isEmpty()) {
       QHenProps.setAsync(QHenProps.LIGHTBAR, LightBarTileService.DEFAULT_LIGHTBAR_RGB);
     }
@@ -79,6 +98,8 @@ public class QHenApplication extends Application {
     extensions = loadedExtensions;
     QHenPowerController powerController =
         new QHenPowerController(this, psLinkController, loadedExtensions);
+    watchUsageStatsPermission();
+    registerQmasterObserver();
     preserveAccessibilityServices();
     ensurePsLinkTileMigrated();
     syncUsbModeTileAvailability();
@@ -125,6 +146,104 @@ public class QHenApplication extends Application {
 
   public boolean isMicMuted() {
     return micMuted;
+  }
+
+  public static boolean isQmasterForeground() {
+    QHenApplication app = sInstance;
+    if (app != null && !app.qmasterObserverRegistered) {
+      app.registerQmasterObserver();
+    }
+    return sQmasterForeground;
+  }
+
+  private int resolveQmasterUid() {
+    try {
+      return getPackageManager().getPackageUid(QMASTER_PKG, 0);
+    } catch (PackageManager.NameNotFoundException ignored) {
+      return Process.INVALID_UID;
+    }
+  }
+
+  private void watchUsageStatsPermission() {
+    AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+    if (appOps == null) {
+      return;
+    }
+    try {
+      appOps.startWatchingMode(
+          AppOpsManager.OPSTR_GET_USAGE_STATS,
+          getPackageName(),
+          (op, packageName) -> {
+            if (!qmasterObserverRegistered) {
+              registerQmasterObserver();
+            }
+          });
+    } catch (Throwable t) {
+      Log.w(TAG, "Failed watching PACKAGE_USAGE_STATS app-op", t);
+    }
+  }
+
+  private synchronized void registerQmasterObserver() {
+    if (qmasterObserverRegistered) {
+      return;
+    }
+    ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+    if (am == null) {
+      return;
+    }
+    int cutpoint = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+    try {
+      am.addOnUidImportanceListener(this::handleUidImportance, cutpoint);
+      qmasterObserverRegistered = true;
+      if (qmasterUid == Process.INVALID_UID) {
+        qmasterUid = resolveQmasterUid();
+      }
+      if (qmasterUid != Process.INVALID_UID) {
+        applyQmasterForeground(am.getUidImportance(qmasterUid) <= cutpoint);
+      }
+    } catch (Throwable t) {
+      Log.w(TAG, "Failed registering OnUidImportanceListener", t);
+    }
+  }
+
+  private void handleUidImportance(int uid, int importance) {
+    if (qmasterUid == Process.INVALID_UID) {
+      qmasterUid = resolveQmasterUid();
+    }
+    if (uid == qmasterUid && qmasterUid != Process.INVALID_UID) {
+      applyQmasterForeground(
+          importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
+    }
+  }
+
+  private synchronized void applyQmasterForeground(boolean isForeground) {
+    if (isForeground == qmasterForeground) {
+      return;
+    }
+    qmasterForeground = isForeground;
+    sQmasterForeground = isForeground;
+    if (isForeground) {
+      qmasterSeenForeground = true;
+    }
+    if (qmasterSeenForeground) {
+      Intent sb = new Intent(isForeground ? ACTION_SHOW_STATUS_BAR : ACTION_HIDE_STATUS_BAR)
+          .setPackage(SYSTEM_UI_PKG)
+          .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+      sendBroadcast(sb);
+    }
+    QHenProps.setAsync(QHenProps.QMASTER_FG, isForeground ? "1" : "0");
+    if (!isForeground) {
+      AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+      if (am != null) {
+        try {
+          if (am.isMicrophoneMute() != micMuted) {
+            am.setMicrophoneMute(micMuted);
+          }
+        } catch (Throwable t) {
+          Log.w(TAG, "Failed restoring microphone mute state", t);
+        }
+      }
+    }
   }
 
   public QHenPsLinkController getPsLinkController() {
@@ -215,6 +334,9 @@ public class QHenApplication extends Application {
     @Override
     public void onReceive(Context context, Intent intent) {
       app.ensureAccessibilityServicesEnabled();
+      if (!app.qmasterObserverRegistered) {
+        app.registerQmasterObserver();
+      }
       app.ensurePsLinkTileMigrated();
       app.syncUsbModeTileAvailability();
       if (app.psLinkController != null) {
@@ -253,6 +375,7 @@ public class QHenApplication extends Application {
           }
         }
       }
+      services.add(SONY_KEY_DISPATCH_SERVICE);
       services.add(QHEN_KEY_SERVICE);
 
       String desired = TextUtils.join(":", services);

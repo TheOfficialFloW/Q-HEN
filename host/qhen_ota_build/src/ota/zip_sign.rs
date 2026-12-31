@@ -31,7 +31,7 @@ const SIGNAPK_COMMENT_PREFIX: &[u8] = b"signed by SignApk\0";
 const STREAM_BUF_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
-enum CmsDigestAlg {
+pub(crate) enum CmsDigestAlg {
     Sha1,
     Sha256,
 }
@@ -174,6 +174,21 @@ fn encode_cms_signature_from_digest(
     content_info
         .to_der()
         .context("failed encoding CMS ContentInfo DER")
+}
+
+/// Builds a detached PKCS#7/CMS SignedData block over raw `data` using `cert_der` and `priv_key`.
+pub(crate) fn build_cms_detached_signature(
+    data: &[u8],
+    cert_der: &[u8],
+    priv_key: &PrivateKey,
+    alg: CmsDigestAlg,
+) -> Result<Vec<u8>> {
+    let cert = Certificate::from_der(cert_der).context("failed parsing X.509 certificate DER")?;
+    let digest = match alg {
+        CmsDigestAlg::Sha1 => Sha1::digest(data).to_vec(),
+        CmsDigestAlg::Sha256 => Sha256::digest(data).to_vec(),
+    };
+    encode_cms_signature_from_digest(cert, priv_key, alg, &digest)
 }
 
 /// Signs an unsigned ZIP archive in place with an Android SignApk whole-file PKCS#7 EOCD comment

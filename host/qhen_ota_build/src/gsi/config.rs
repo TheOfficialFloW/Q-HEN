@@ -34,6 +34,7 @@ pub const SYSTEM_LIB_CTX: &[u8] = b"u:object_r:system_lib_file:s0\0";
 pub const ROOTFS_CTX: &[u8] = b"u:object_r:rootfs:s0\0";
 pub const SEPOLICY_CTX: &[u8] = b"u:object_r:sepolicy_file:s0\0";
 pub const PROPERTY_CONTEXTS_CTX: &[u8] = b"u:object_r:property_contexts_file:s0\0";
+pub const SERVICE_CONTEXTS_CTX: &[u8] = b"u:object_r:service_contexts_file:s0\0";
 pub const MAC_PERMS_CTX: &[u8] = b"u:object_r:mac_perms_file:s0\0";
 pub const VENDOR_CFG_CTX: &[u8] = b"u:object_r:vendor_configs_file:s0\0";
 pub const VENDOR_APP_CTX: &[u8] = b"u:object_r:vendor_app_file:s0\0";
@@ -51,6 +52,15 @@ pub const QHEN_PROPERTY_CONTEXTS_MARKER: &str = "# QHEN_PROPERTY_CONTEXTS";
 
 /// Property context labels appended to /system/etc/selinux/plat_property_contexts.
 pub const QHEN_PROPERTY_CONTEXTS: &str = include_str!("../../data/qhen_property_contexts");
+
+/// Marker line anchoring idempotent replacement of the appended plat_service_contexts section.
+pub const QHEN_SERVICE_CONTEXTS_MARKER: &str = "# QHEN_SERVICE_CONTEXTS";
+
+/// Service context labels appended to /system/etc/selinux/plat_service_contexts.
+pub const QHEN_SERVICE_CONTEXTS: &str = include_str!("../../data/qhen_service_contexts");
+
+/// Sony SST / PSColorEmoji font family snippet appended to /system/etc/fonts.xml.
+pub const SONY_FONTS_SNIPPET_XML: &str = include_str!("../../data/sony_fonts_snippet.xml");
 
 /// Package name granted seinfo=platform in plat_mac_permissions.xml for its embedded APK cert so
 /// com.qhen (signed with the embedded testkey rather than the GSI platform key) runs in

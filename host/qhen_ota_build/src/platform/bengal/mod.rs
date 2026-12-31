@@ -142,6 +142,7 @@ pub const PROFILE: DeviceProfile = DeviceProfile {
         "android.hardware.sensors@2.1-multihal.xml",
         "qfp-daemon.xml",
     ],
+    extra_qmaster_stripped_components: &[],
     system_text_patches: &[],
     // Stop vendor daemons for absent hardware and unused services (modem DPM/QMI, NFC,
     // fingerprint, eSE/secure element, SSC/SLPI sensors, sensor calibration, Soter, TrustedUI,

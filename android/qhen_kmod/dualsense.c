@@ -43,7 +43,20 @@
 #include "dualsense.h"
 #include "qhen.h"
 
+#if INTERNAL_DS_BUS == BUS_USB
+#include <linux/kprobes.h>
+#include <linux/usb.h>
+#endif
+
 /* DualSense output report ID and HID descriptor lengths (in bytes). */
+#define DS_REPORT_ID_USB_INPUT 0x01
+#define DS_USB_INPUT_STATUS_OFF 53
+/* Charging state FULL (0x2 << 4) | level 10 (0xA = 100%). */
+#define DS_USB_BATTERY_STATUS_FULL 0x2a
+#define INTERNAL_DS_USB_DEVPATH "1.1"
+#define INTERNAL_HUB_VID 0x1a86
+#define INTERNAL_HUB_PID 0x8091
+
 #define DS_REPORT_ID_OUTPUT 0x02
 #define DS_OUTPUT_REPORT_SIZE 48
 #define DS_SLEEP_REPORT_SIZE 64
@@ -69,10 +82,12 @@
 #define DS_LED_INIT_BRIGHTNESS BIT(0)
 #define DS_LED_APPLY_LIGHTBAR BIT(1)
 #define DS_LED_APPLY_MUTE BIT(2)
+#define DS_LED_FORCE_QMASTER_MUTE BIT(3)
 
 struct ds_led_state {
 	u8 lightbar_rgb[3];
 	bool mic_muted;
+	bool qmaster_fg;
 	bool screen_on;
 };
 
@@ -488,7 +503,12 @@ static void led_apply_work_fn(struct work_struct *ws)
 	if (!pending)
 		return;
 
-	if (pending & DS_LED_APPLY_MUTE) {
+	if (state.screen_on && state.qmaster_fg) {
+		if (pending & DS_LED_FORCE_QMASTER_MUTE) {
+			update_mute = true;
+			mute_on = true;
+		}
+	} else if (pending & (DS_LED_APPLY_MUTE | DS_LED_FORCE_QMASTER_MUTE)) {
 		update_mute = true;
 		mute_on = state.screen_on && state.mic_muted;
 	}
@@ -759,6 +779,36 @@ static ssize_t mic_muted_store(struct kobject *kobj,
 	return count;
 }
 
+static ssize_t qmaster_fg_show(struct kobject *kobj,
+			       struct kobj_attribute *attr, char *buf)
+{
+	return show_bool_state(&g_led_state.qmaster_fg, buf);
+}
+
+static ssize_t qmaster_fg_store(struct kobject *kobj,
+				struct kobj_attribute *attr, const char *buf,
+				size_t count)
+{
+	unsigned long irq_flags;
+	bool in_fg, prev_fg;
+	int rc;
+
+	rc = kstrtobool(buf, &in_fg);
+	if (rc)
+		return rc;
+
+	spin_lock_irqsave(&g_led_state_lock, irq_flags);
+	prev_fg = g_led_state.qmaster_fg;
+	g_led_state.qmaster_fg = in_fg;
+	spin_unlock_irqrestore(&g_led_state_lock, irq_flags);
+
+	if (in_fg && !prev_fg)
+		schedule_led_apply(DS_LED_FORCE_QMASTER_MUTE);
+	else if (!in_fg && prev_fg)
+		schedule_led_apply(DS_LED_APPLY_LIGHTBAR | DS_LED_APPLY_MUTE);
+	return count;
+}
+
 static ssize_t screen_on_show(struct kobject *kobj, struct kobj_attribute *attr,
 			      char *buf)
 {
@@ -784,7 +834,8 @@ static ssize_t screen_on_store(struct kobject *kobj,
 	if (!on)
 		platform_ds_rumble(0, 0);
 
-	schedule_led_apply(DS_LED_APPLY_LIGHTBAR | DS_LED_APPLY_MUTE);
+	schedule_led_apply(DS_LED_APPLY_LIGHTBAR | DS_LED_APPLY_MUTE |
+			   (on ? DS_LED_FORCE_QMASTER_MUTE : 0U));
 	return count;
 }
 
@@ -807,12 +858,14 @@ static ssize_t sleep_store(struct kobject *kobj, struct kobj_attribute *attr,
 
 static struct kobj_attribute g_attr_lightbar = __ATTR_RW(lightbar);
 static struct kobj_attribute g_attr_mic_muted = __ATTR_RW(mic_muted);
+static struct kobj_attribute g_attr_qmaster_fg = __ATTR_RW(qmaster_fg);
 static struct kobj_attribute g_attr_screen_on = __ATTR_RW(screen_on);
 static struct kobj_attribute g_attr_sleep = __ATTR_WO(sleep);
 
 static struct attribute *g_sysfs_attrs[] = {
 	&g_attr_lightbar.attr,
 	&g_attr_mic_muted.attr,
+	&g_attr_qmaster_fg.attr,
 	&g_attr_screen_on.attr,
 	&g_attr_sleep.attr,
 	NULL,
@@ -859,6 +912,75 @@ static void register_hid_bus_notifier(void)
 	g_hid_nb_active = true;
 }
 
+#if INTERNAL_DS_BUS == BUS_USB
+static struct kprobe g_ds_usb_urb_kp;
+
+static bool is_internal_ds_usb_dev(const struct usb_device *udev)
+{
+	u16 vid, pid;
+
+	if (!udev || !udev->parent)
+		return false;
+	vid = le16_to_cpu(udev->descriptor.idVendor);
+	pid = le16_to_cpu(udev->descriptor.idProduct);
+	if (vid != USB_VENDOR_ID_SONY ||
+	    (pid != USB_DEVICE_ID_SONY_PS5_CONTROLLER &&
+	     pid != USB_DEVICE_ID_SONY_PORTAL_CONTROLLER))
+		return false;
+	return le16_to_cpu(udev->parent->descriptor.idVendor) == INTERNAL_HUB_VID &&
+	       le16_to_cpu(udev->parent->descriptor.idProduct) == INTERNAL_HUB_PID &&
+	       strcmp(udev->devpath, INTERNAL_DS_USB_DEVPATH) == 0;
+}
+
+/*
+ * Patches raw USB HID input report 0x01 from the Portal's internal DualSense
+ * right after unmap_urb_for_dma() and before urb->complete() in
+ * __usb_hcd_giveback_urb(). The internal MCU has no battery of its own and
+ * reports 0x00 in byte 53 (which SDL/Steam Link renders as 5% when claiming
+ * the controller directly over usbfs, bypassing hid-playstation's
+ * power_supply hook).
+ */
+static int ds_usb_urb_giveback_pre(struct kprobe *kp, struct pt_regs *regs)
+{
+	struct urb *urb = (struct urb *)regs->regs[0];
+	u8 *buf;
+
+	/*
+	 * __usb_hcd_giveback_urb() invokes usb_unanchor_urb() after
+	 * unmap_urb_for_dma() and before assigning urb->status = urb->unlinked,
+	 * so a successful URB still has urb->status == -EINPROGRESS here.
+	 */
+	if (!urb || urb->unlinked != 0 ||
+	    urb->actual_length <= DS_USB_INPUT_STATUS_OFF)
+		return 0;
+	if (!usb_pipein(urb->pipe) ||
+	    (!usb_pipeint(urb->pipe) && !usb_pipebulk(urb->pipe)))
+		return 0;
+	if (!is_internal_ds_usb_dev(urb->dev))
+		return 0;
+
+	buf = urb->transfer_buffer;
+	if (!buf || buf[0] != DS_REPORT_ID_USB_INPUT)
+		return 0;
+
+	buf[DS_USB_INPUT_STATUS_OFF] = DS_USB_BATTERY_STATUS_FULL;
+	return 0;
+}
+
+static void register_internal_ds_usb_probe(void)
+{
+	int rc;
+
+	g_ds_usb_urb_kp.symbol_name = "usb_unanchor_urb";
+	g_ds_usb_urb_kp.pre_handler = ds_usb_urb_giveback_pre;
+	rc = register_kprobe(&g_ds_usb_urb_kp);
+	if (rc)
+		pr_warn("[qhen] usb_unanchor_urb kprobe failed (rc %d)\n", rc);
+}
+#else
+static inline void register_internal_ds_usb_probe(void) {}
+#endif
+
 u32 dualsense_init(void)
 {
 	u32 count;
@@ -870,6 +992,7 @@ u32 dualsense_init(void)
 		pr_err("[qhen] Failed to allocate DualSense workqueue\n");
 
 	init_sysfs();
+	register_internal_ds_usb_probe();
 
 	/*
 	 * Register the HID bus notifier before the initial scan so a controller

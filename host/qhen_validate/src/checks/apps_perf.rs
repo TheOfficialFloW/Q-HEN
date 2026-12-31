@@ -1091,3 +1091,284 @@ pub(super) fn check_thermal_subsystem(validator: &mut Validator, profile: &Devic
         &format!("recent_watcher_exceptions: {}", watcher_errs.trim()),
     );
 }
+
+pub(super) fn check_qmaster_suite(
+    validator: &mut Validator,
+    profile: &DeviceProfile,
+    hub_mode: &str,
+) {
+    let qm_path = validator.shell("pm path com.playstation.qlite.qmaster");
+    if !qm_path.starts_with("package:") {
+        return;
+    }
+
+    println!("\n[*] 7b. Sony Qmaster Suite, Haptics & Mute Integration...");
+    let has_systemui =
+        validator.shell("test -f /system/system_ext/priv-app/System-UI/System-UI.apk && echo 1 || echo 0")
+            == "1";
+    let mut required_pkgs = vec![
+        "com.playstation.qlite.qmaster",
+        "com.playstation.qlite.services.audioservicehost",
+        "com.playstation.qlite.services.authservicehost",
+        "com.playstation.qlite.services.pushnotificationservicehost",
+        "com.playstation.qlite.updater",
+    ];
+    if has_systemui {
+        required_pkgs.push("com.playstation.qlite.systemui");
+    }
+    let mut missing_pkgs = Vec::new();
+    for pkg in &required_pkgs {
+        if !validator.shell(&format!("pm path {pkg}")).starts_with("package:") {
+            missing_pkgs.push(*pkg);
+        }
+    }
+    validator.check(
+        "Sony Qmaster suite packages installed",
+        missing_pkgs.is_empty(),
+        &if missing_pkgs.is_empty() {
+            format!("{0}/{0} installed", required_pkgs.len())
+        } else {
+            format!("missing: {}", missing_pkgs.join(", "))
+        },
+    );
+
+    let ash_raw = validator.shell(
+        r#"ash_pid=$(pidof com.playstation.qlite.services.audioservicehost)
+ash_ctx=""
+[ -n "$ash_pid" ] && ash_ctx=$(tr '\0' '\n' < "/proc/$ash_pid/attr/current" 2>/dev/null | head -n 1)
+ash_pkg=$(dumpsys package com.playstation.qlite.services.audioservicehost 2>/dev/null)
+qm_pkg=$(dumpsys package com.playstation.qlite.qmaster 2>/dev/null)
+has_route=$(printf '%s\n' "$ash_pkg" | grep -c 'android.permission.MODIFY_AUDIO_ROUTING: granted=true')
+has_rec=$(printf '%s\n' "$ash_pkg" | grep -c 'android.permission.RECORD_AUDIO: granted=true')
+qm_rec=$(printf '%s\n' "$qm_pkg" | grep -c 'android.permission.RECORD_AUDIO: granted=true')
+qm_fine=$(printf '%s\n' "$qm_pkg" | grep -c 'android.permission.ACCESS_FINE_LOCATION: granted=true')
+qm_coarse=$(printf '%s\n' "$qm_pkg" | grep -c 'android.permission.ACCESS_COARSE_LOCATION: granted=true')
+acc_svc=$(cmd settings get secure enabled_accessibility_services 2>/dev/null)
+acc_bound=$(dumpsys accessibility 2>/dev/null | grep -A 8 'Bound services')
+usage_op=$(cmd appops get com.qhen GET_USAGE_STATS 2>/dev/null | head -n 1)
+printf 'ash_pid=%s\nash_ctx=%s\nhas_route=%s\nhas_rec=%s\nqm_rec=%s\nqm_fine=%s\nqm_coarse=%s\nacc_key=%d\nacc_bound=%d\nusage_op=%s\n' \
+    "$ash_pid" "$ash_ctx" "$has_route" "$has_rec" "$qm_rec" "$qm_fine" "$qm_coarse" \
+    "$(printf '%s\n' "$acc_svc" | grep -c 'KeyDispatchService')" \
+    "$(printf '%s\n' "$acc_bound" | grep -c 'KeyDispatchService')" \
+    "$usage_op""#,
+    );
+    let ash_kv = parse_kv_lines(&ash_raw);
+    let ash_pid = kv_str(&ash_kv, "ash_pid", "");
+    let ash_ctx = kv_str(&ash_kv, "ash_ctx", "");
+    let has_route = kv_i64(&ash_kv, "has_route", 0) >= 1;
+    let has_rec = kv_i64(&ash_kv, "has_rec", 0) >= 1;
+    let qm_rec = kv_i64(&ash_kv, "qm_rec", 0) >= 1;
+    let qm_fine = kv_i64(&ash_kv, "qm_fine", 0) >= 1;
+    let qm_coarse = kv_i64(&ash_kv, "qm_coarse", 0) >= 1;
+    let acc_key = kv_i64(&ash_kv, "acc_key", 0) >= 1;
+    let usage_allow = kv_str(&ash_kv, "usage_op", "").contains("allow");
+    validator.check(
+        "AudioServiceHost running in platform_app with MODIFY_AUDIO_ROUTING & RECORD_AUDIO",
+        !ash_pid.is_empty() && ash_ctx.starts_with("u:r:platform_app:") && has_route && has_rec,
+        &format!("pid: {ash_pid}, ctx: {ash_ctx}, route: {has_route}, record: {has_rec}"),
+    );
+    validator.check(
+        "Qmaster runtime permissions granted (RECORD_AUDIO, ACCESS_FINE/COARSE_LOCATION)",
+        qm_rec && qm_fine && qm_coarse,
+        &format!("record: {qm_rec}, fine_loc: {qm_fine}, coarse_loc: {qm_coarse}"),
+    );
+    validator.check(
+        "QHenApplication GET_USAGE_STATS allowed & Sony KeyDispatchService enabled",
+        usage_allow && acc_key,
+        &format!("usage_stats: {}, key_dispatch_enabled: {acc_key}", kv_str(&ash_kv, "usage_op", "missing")),
+    );
+
+    let harden_raw = validator.shell(
+        "printf 'boot_recv=%s\\ntel_pid=%s\\n' \
+         \"$(dumpsys package com.playstation.qlite.qmaster 2>/dev/null | grep -cE 'BootBroadcastReceiver|BootWallpaperActivity')\" \
+         \"$(pidof com.playstation.qlite.services.telemetryservicehost 2>/dev/null || true)\"",
+    );
+    let harden_kv = parse_kv_lines(&harden_raw);
+    let boot_recv = kv_i64(&harden_kv, "boot_recv", -1);
+    let tel_pid = kv_str(&harden_kv, "tel_pid", "");
+    validator.check(
+        "Qmaster kiosk boot receivers stripped & telemetry host absent",
+        boot_recv == 0 && tel_pid.is_empty(),
+        &format!("boot_recv: {boot_recv}, telemetry_pid: {}", if tel_pid.is_empty() { "none" } else { tel_pid }),
+    );
+
+    if hub_mode != "0" {
+        return;
+    }
+
+    if profile.platform == qhen_sys::Platform::Bengal {
+        let hap_raw = validator.shell(
+            r#"cards=$(cat /proc/asound/cards 2>/dev/null)
+ap=$(dumpsys media.audio_policy 2>/dev/null)
+af=$(dumpsys media.audio_flinger 2>/dev/null)
+printf 'ds_card=%d\nusb_dev=%d\nhap_port=%d\ndup_thread=%d\n' \
+    "$(printf '%s\n' "$cards" | grep -c 'Wireless Controller')" \
+    "$(printf '%s\n' "$ap" | grep -c 'AUDIO_DEVICE_OUT_USB_DEVICE')" \
+    "$(printf '%s\n' "$ap" | grep -c '0x30000003')" \
+    "$(printf '%s\n' "$af" | grep -c 'DUPLICATING')""#,
+        );
+        let hap_kv = parse_kv_lines(&hap_raw);
+        let ds_card = kv_i64(&hap_kv, "ds_card", 0) >= 1;
+        let usb_dev = kv_i64(&hap_kv, "usb_dev", 0) >= 1;
+        let hap_port = kv_i64(&hap_kv, "hap_port", 0) >= 1;
+        let dup_thread = kv_i64(&hap_kv, "dup_thread", 0) >= 1;
+        validator.check(
+            "Bengal DualSense haptics topology (USB_DEVICE, 0x30000003, AudioFlinger DUPLICATING thread)",
+            ds_card && usb_dev && hap_port && dup_thread,
+            &format!("ds_card: {ds_card}, usb_dev: {usb_dev}, 0x30000003: {hap_port}, duplicating: {dup_thread}"),
+        );
+    }
+
+    let lc_script = r#"
+qm_pkg=com.playstation.qlite.qmaster
+pat='FromApi=true|from system=true'
+input keyevent 224 >/dev/null 2>&1
+wm dismiss-keyguard >/dev/null 2>&1
+if [ "$(cat /sys/kernel/qhen/qmaster_fg 2>/dev/null)" = '1' ]; then
+  input keyevent KEYCODE_HOME >/dev/null 2>&1
+  sleep 1.0
+fi
+to_before=$(cmd settings get system screen_off_timeout 2>/dev/null)
+logcat -b crash -c 2>/dev/null || true
+am start -W -n "$qm_pkg/.MainActivity" >/dev/null 2>&1
+sleep 3.0
+qm_pid=$(pidof "$qm_pkg")
+auth_pid=$(pidof com.playstation.qlite.services.authservicehost)
+sysui_pid=$(pidof com.playstation.qlite.systemui)
+upd_pid=$(pidof com.playstation.qlite.updater)
+tel_pid=$(pidof com.playstation.qlite.services.telemetryservicehost)
+crash_dump=$(logcat -d -b crash 2>/dev/null)
+crashes=$(printf '%s\n' "$crash_dump" | grep -c "$qm_pkg")
+suite_crashes=$(printf '%s\n' "$crash_dump" |
+  grep -Ec 'com\.playstation\.qlite\.|com\.qhen|Untrusted APK signature fingerprint')
+sysui_overlays=$(dumpsys window windows 2>/dev/null | awk '
+  /Window #.*com\.playstation\.qlite\.systemui/ { in_win = 1; next }
+  /Window #/ { in_win = 0 }
+  in_win && /ty=APPLICATION_OVERLAY/ { cnt++; in_win = 0 }
+  END { print cnt + 0 }
+')
+hid_fd=0
+if [ -n "$qm_pid" ]; then
+  hid_fd=$(ls -l /proc/$qm_pid/fd 2>/dev/null | grep -cE '/dev/(dualsense|hidraw)')
+fi
+qm_hap_info=$(dumpsys media.audio_flinger 2>/dev/null | awk -v pid="$qm_pid" '
+  /0x30000003/ { hap_refs++ }
+  /^Output thread / { is_dup = ($0 ~ /type 2 \(DUPLICATING\)/); in_tracks = 0; next }
+  /^(Historical Thread Log|- Output thread )/ { is_dup = 0; in_tracks = 0; next }
+  /^[ \t]*[0-9]+ Tracks/ { in_tracks = 1; next }
+  /^[ \t]*([0-9]+ Effect Chains|Local log:)/ { in_tracks = 0; next }
+  in_tracks && pid != "" && $0 ~ ("(yes|no)[ \t]+" pid "(/|[ \t])") &&
+    $0 ~ /(^|[ \t])(0x)?30000003([ \t]|$)/ {
+    if (is_dup) dup++; else nondup++;
+  }
+  END { printf "%d:%d:%d\n", hap_refs+0, dup+0, nondup+0 }
+')
+qm_hap=${qm_hap_info%%:*}
+qm_hap_rest=${qm_hap_info#*:}
+qm_dup_hap=${qm_hap_rest%%:*}
+qm_nondup_hap=${qm_hap_rest#*:}
+fg_active=$([ "$(cat /sys/kernel/qhen/qmaster_fg 2>/dev/null)" = '1' ] && echo 1 || echo 0)
+qm_mute_yield=0
+qm_mute_err=0
+evdev=""
+for nf in /sys/class/input/event*/device/name; do
+  dir=${nf%/name}
+  if [ "$(cat "$nf" 2>/dev/null)" = "Sony Interactive Entertainment Wireless Controller" ]; then
+    evdir=${dir%/device}; evdev="/dev/input/${evdir##*/}"; break
+  fi
+done
+if [ -n "$evdev" ]; then
+  mic_before=$(cat /sys/kernel/qhen/mic_muted 2>/dev/null)
+  logcat -c 2>/dev/null || true
+  sendevent "$evdev" 1 113 1; sendevent "$evdev" 0 0 0
+  sleep 0.1
+  sendevent "$evdev" 1 113 0; sendevent "$evdev" 0 0 0
+  sleep 0.4
+  mic_after=$(cat /sys/kernel/qhen/mic_muted 2>/dev/null)
+  [ -n "$mic_before" ] && [ "$mic_before" = "$mic_after" ] && qm_mute_yield=1
+  qm_mute_err=$(logcat -d 2>/dev/null | grep -c 'AudioRecord-JNI: Error creating AudioRecord')
+fi
+input keyevent KEYCODE_HOME >/dev/null 2>&1
+sleep 1.0
+bg_active=$([ "$(cat /sys/kernel/qhen/qmaster_fg 2>/dev/null)" = '1' ] && echo 1 || echo 0)
+bg_mute=$(dumpsys audio 2>/dev/null | grep 'mic mute' | grep -cE "$pat")
+qm_wakelocks=$(dumpsys power 2>/dev/null | awk -v pid="$qm_pid" '
+  /^Wake Locks:/ { in_wl = 1; next }
+  in_wl && /^$/ { exit }
+  in_wl && /PARTIAL_WAKE_LOCK/ &&
+    ($0 ~ /com\.playstation\.qlite\.qmaster/ || (pid != "" && $0 ~ ("pid=" pid "[^0-9]"))) {
+    cnt++
+  }
+  END { print cnt + 0 }
+')
+to_after=$(cmd settings get system screen_off_timeout 2>/dev/null)
+printf 'pid=%s\nauth_pid=%s\nsysui_pid=%s\nupdater_pid=%s\ntelemetry_pid=%s\ncrashes=%s\nsuite_crashes=%s\nsysui_overlays=%s\nqm_wakelocks=%s\nhid_fd=%s\nhap_refs=%s\ndup_hap_tracks=%s\nnon_dup_hap_tracks=%s\nfg_active=%s\nbg_active=%s\nbg_mute=%s\nqm_mute_yield=%s\nqm_mute_err=%s\nto_before=%s\nto_after=%s\n' \
+    "${qm_pid:-none}" "${auth_pid:-none}" "${sysui_pid:-none}" "${upd_pid:-none}" "${tel_pid:-none}" \
+    "$crashes" "$suite_crashes" "$sysui_overlays" "$qm_wakelocks" "$hid_fd" \
+    "$qm_hap" "$qm_dup_hap" "$qm_nondup_hap" "$fg_active" "$bg_active" "$bg_mute" "$qm_mute_yield" "$qm_mute_err" "$to_before" "$to_after"
+"#;
+    let lc = parse_kv_lines(&validator.shell(lc_script.trim()));
+    let pid = kv_str(&lc, "pid", "none");
+    let crashes = kv_i64(&lc, "crashes", -1);
+    let suite_crashes = kv_i64(&lc, "suite_crashes", -1);
+    let sysui_overlays = kv_i64(&lc, "sysui_overlays", 0);
+    let hid_fd = kv_i64(&lc, "hid_fd", 0);
+    let hap_refs = kv_i64(&lc, "hap_refs", 0);
+    let dup_hap = kv_i64(&lc, "dup_hap_tracks", 0);
+    let nondup_hap = kv_i64(&lc, "non_dup_hap_tracks", 0);
+    let fg_active = kv_str(&lc, "fg_active", "0");
+    let bg_active = kv_str(&lc, "bg_active", "1");
+    let bg_mute = kv_i64(&lc, "bg_mute", -1);
+    let qm_mute_yield = kv_i64(&lc, "qm_mute_yield", 0);
+    let qm_mute_err = kv_i64(&lc, "qm_mute_err", -1);
+    let wakelocks = kv_i64(&lc, "qm_wakelocks", -1);
+    let to_before = kv_str(&lc, "to_before", "");
+    let to_after = kv_str(&lc, "to_after", "");
+    let upd_pid = kv_str(&lc, "updater_pid", "none");
+    let tel_pid = kv_str(&lc, "telemetry_pid", "none");
+
+    validator.check(
+        "Sony Qmaster launches cleanly without crashing",
+        pid != "none" && !pid.is_empty() && crashes == 0 && suite_crashes == 0,
+        &format!("pid: {pid}, crashes: {crashes}, suite_crashes: {suite_crashes}"),
+    );
+    if has_systemui {
+        validator.check(
+            "Sony System-UI attaches APPLICATION_OVERLAY windows",
+            sysui_overlays >= 1,
+            &format!("overlay_windows: {sysui_overlays}"),
+        );
+    }
+    validator.check(
+        "Sony Qmaster claims DualSense HID (/dev/dualsense or /dev/hidraw)",
+        hid_fd >= 1,
+        &format!("hid_fd: {hid_fd}"),
+    );
+    if profile.platform == qhen_sys::Platform::Bengal {
+        validator.check(
+            "Sony Qmaster opens 4-ch (0x30000003) OpenSL ES haptics tracks on DUPLICATING thread",
+            hap_refs >= 1 && dup_hap >= 1 && nondup_hap == 0,
+            &format!("hap_refs: {hap_refs}, dup_hap_tracks: {dup_hap}, non_dup_hap_tracks: {nondup_hap}"),
+        );
+    }
+    validator.check(
+        "QHenApplication tracks Qmaster foreground/background (qmaster_fg 1 -> 0 & mic unmuted)",
+        fg_active == "1" && bg_active == "0" && bg_mute == 0,
+        &format!("fg_active: {fg_active}, bg_active: {bg_active}, bg_mute: {bg_mute}"),
+    );
+    validator.check(
+        "QHenMuteKeyReceiver yields KEY_MUTE to Qmaster when foreground (no double-toggle or AudioRecord error)",
+        qm_mute_yield == 1 && qm_mute_err == 0,
+        &format!("mute_yield: {qm_mute_yield}, audio_record_errs: {qm_mute_err}"),
+    );
+    validator.check(
+        "Sony Qmaster holds zero leaked PARTIAL_WAKE_LOCK & preserves screen_off_timeout",
+        wakelocks == 0 && !to_before.is_empty() && to_before == to_after,
+        &format!("wakelocks: {wakelocks}, timeout: {to_before}ms -> {to_after}ms"),
+    );
+    validator.check(
+        "Sony Qmaster does not bind updater or telemetry service hosts",
+        upd_pid == "none" && tel_pid == "none",
+        &format!("updater_pid: {upd_pid}, telemetry_pid: {tel_pid}"),
+    );
+}

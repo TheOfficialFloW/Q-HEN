@@ -14,13 +14,14 @@ use qhen_ext4::{
     Ext4Storage, ReadOnlyExt4File, read_volume_label,
 };
 use qhen_patch::{TESTKEY_OTACERT_ZIP_NAME, merge_otacerts_zip};
-use qhen_sys::{format_size, sha256_bytes};
+use qhen_sys::{Platform, format_size, sha256_bytes};
 
 use crate::avb::{parent_dir_or_dot, read_avb_footer_trailer};
 use crate::firmware::{
     FirmwareExtras, FirmwareSource, FwPartition, PswFirmwareBundle, load_firmware_extras,
     verify_gsi_android_release, verify_stock_firmware_android_release,
 };
+use crate::gsi::apk_sign::QHenSigner;
 use crate::gsi::config::{
     AID_ROOT, AID_SHELL, DUALSENSE_KEYLAYOUT_FILENAME, EMBEDDED_OVERLAY_APKS, EMBEDDED_QHEN_APK,
     EMPTY_VENDOR_APP_DIR, EMPTY_VINTF_MANIFEST_PATH, EXPECTED_SHARED_OVERLAY_APKS,
@@ -28,7 +29,8 @@ use crate::gsi::config::{
     PATCHED_VENDOR_VINTF_MANIFEST_PATH, PRIVAPP_PERMISSIONS_QHEN_PATH,
     PRIVAPP_PERMISSIONS_QHEN_XML, PROPERTY_CONTEXTS_CTX, QHEN_APK_PATH, QHEN_APP_PACKAGE,
     QHEN_EMPTY_VINTF_MANIFEST_XML, QHEN_FEATURES_XML, QHEN_FW_OVERLAY_NAME, QHEN_KMOD_PATH,
-    QHEN_SH_PATH, QHEN_SYSCONFIG_XML, QHEN_UNAVAILABLE_FEATURES_XML, ROOTFS_CTX, SEPOLICY_CTX,
+    QHEN_SERVICE_CONTEXTS, QHEN_SERVICE_CONTEXTS_MARKER, QHEN_SH_PATH, QHEN_SYSCONFIG_XML,
+    QHEN_UNAVAILABLE_FEATURES_XML, ROOTFS_CTX, SEPOLICY_CTX, SERVICE_CONTEXTS_CTX,
     SHARED_DROPPED_VENDOR_VINTF_HALS, SKIP_MOUNT_CFG, SPARSE_HEADER_MAGIC,
     STAGED_PSW_ADAPTER_AUTH_PATH, STAGED_PSW_ADAPTER_BIN_PATH, STAGED_PSW_FIRMWARE_DIR,
     STAGED_PSW_FIRMWARE_INFO_PATH, STOCK_SECTRACE_SYSTEM_LIBS,
@@ -37,12 +39,23 @@ use crate::gsi::config::{
     gsi_prune_paths, normalize_lf, render_qhen_sh,
 };
 use crate::gsi::dex_patches::{
-    patch_launcher3_apk, patch_services_jar, patch_settings_apk, refresh_art_profile_dex_checksums,
+    patch_launcher3_apk, patch_services_jar, patch_services_jar_for_qmaster, patch_settings_apk,
+    refresh_art_profile_dex_checksums,
+};
+use crate::gsi::elf_patches::{
+    patch_gsi_audioserver, patch_gsi_libaudiopolicycomponents_so,
+    patch_gsi_libaudiopolicyenginedefault_so, patch_gsi_libaudiopolicymanagerdefault_so,
+    patch_gsi_libwilhelm_so, patch_vendor_audio_usb_default_so,
+};
+use crate::gsi::qmaster_patches::{
+    patch_and_resign_sony_priv_apk, patch_authservicehost_apk_bytes, patch_qmaster_apk_bytes,
+    patch_services_jar_bytes_raw, patch_systemui_apk_bytes,
 };
 use crate::gsi::rc::render_qhen_rc;
 use crate::gsi::text_patches::{
-    ensure_package_platform_signer_xml, parse_firmware_build_props, patch_build_prop_text,
-    patch_dualsense_keylayout_text, patch_init_rc_pre_ueventd_mounts, patch_init_rc_text,
+    PLATFORM_SEINFO_PACKAGES, merge_plat_mac_permissions_xml, parse_firmware_build_props,
+    patch_build_prop_text, patch_default_permissions_qlite_xml, patch_dualsense_keylayout_text,
+    patch_fonts_xml_text, patch_init_rc_pre_ueventd_mounts, patch_init_rc_text,
     patch_plat_property_contexts, patch_plat_sepolicy_cil, patch_vendor_vintf_manifest_xml,
     testkey_signing_cert_hex,
 };
@@ -59,15 +72,16 @@ use crate::platform::{
 const EXT4_FAST_SYMLINK_LIMIT: u64 = 60;
 /// Minimum metadata reserve during compact repack when estimating the fresh filesystem size.
 const MIN_REPACK_META_RESERVE_BYTES: u64 = 8 * 1024 * 1024;
-/// Extra headroom reserved while repacking an image to leave room for text edits and otacerts.
-const PATCH_HEADROOM_BYTES: u64 = 64 * 1024 * 1024;
+/// Extra headroom reserved while repacking an image to leave room for Qmaster, Sony priv-apps,
+/// text edits, and otacerts before final shrinking.
+const PATCH_HEADROOM_BYTES: u64 = 320 * 1024 * 1024;
 /// Larger expansion headroom used before e2fsck unshares deduplicated ext4 blocks.
-const UNSHARE_HEADROOM_BYTES: u64 = 240 * 1024 * 1024;
+const UNSHARE_HEADROOM_BYTES: u64 = 384 * 1024 * 1024;
 /// Extra space given to the final dense-inode repack before resize2fs shrinks it to minimum.
 const FINAL_REPACK_EXTRA_BYTES: u64 = 16 * 1024 * 1024;
-/// Minimum free inodes required prior to adding symlinks, configs, overlays, and qhen.rc.
-const MIN_FREE_INODES: u32 = 128;
-const REPACK_EXTRA_INODES: u32 = 256;
+/// Minimum free inodes required prior to adding symlinks, configs, overlays, Qmaster, and qhen.rc.
+const MIN_FREE_INODES: u32 = 256;
+const REPACK_EXTRA_INODES: u32 = 512;
 const REPACK_SLACK_INODES: u32 = 32;
 /// Journal-less ext4 feature mask accepted for read-only Android dynamic system mounts.
 const COMPACT_EXT4_FEATURES: &str = "ext_attr,dir_index,filetype,extent,sparse_super,large_file,\
@@ -1027,10 +1041,11 @@ fn patch_plat_mac_permissions(ext4_fs: &mut RecordingExt4, register_qhen_apk: bo
     let cert_hex = testkey_signing_cert_hex()
         .context("Failed decoding embedded testkey signing certificate")?;
     let before_len = gsi_mac.len();
-    let merged = ensure_package_platform_signer_xml(&gsi_mac, QHEN_APP_PACKAGE, &cert_hex)
-        .with_context(|| {
-            format!("Failed registering {QHEN_APP_PACKAGE} signer in {PLAT_MAC_PERMISSIONS_PATH}")
-        })?;
+    let merged =
+        merge_plat_mac_permissions_xml(&gsi_mac, None, PLATFORM_SEINFO_PACKAGES, &cert_hex)
+            .with_context(|| {
+                format!("Failed registering {QHEN_APP_PACKAGE} signer in {PLAT_MAC_PERMISSIONS_PATH}")
+            })?;
     println!(
         "[+] Registered {QHEN_APP_PACKAGE} platform signer in {PLAT_MAC_PERMISSIONS_PATH} ({before_len} -> {} B)",
         merged.len()
@@ -1411,6 +1426,22 @@ fn apply_selinux_patches(ext4_fs: &mut RecordingExt4, profile: &DeviceProfile) -
         patch_plat_property_contexts,
     )?;
     println!("[+] Patched {PLAT_PROPERTY_CONTEXTS_PATH}");
+    const PLAT_SERVICE_CONTEXTS_PATH: &str = "/system/etc/selinux/plat_service_contexts";
+    if profile.platform == Platform::Bengal && ext4_fs.inner.exists(PLAT_SERVICE_CONTEXTS_PATH) {
+        ext4_fs.patch_text_with_ctx(
+            PLAT_SERVICE_CONTEXTS_PATH,
+            SERVICE_CONTEXTS_CTX,
+            |orig| {
+                let base = match orig.find(QHEN_SERVICE_CONTEXTS_MARKER) {
+                    Some(idx) => orig[..idx].trim_end(),
+                    None => orig.trim_end(),
+                };
+                let qhen_services = normalize_lf(QHEN_SERVICE_CONTEXTS);
+                format!("{base}\n\n{}\n", qhen_services.trim_end())
+            },
+        )?;
+        println!("[+] Patched {PLAT_SERVICE_CONTEXTS_PATH}");
+    }
     Ok(())
 }
 
@@ -1452,14 +1483,24 @@ fn sync_sibling_art_profile(
 /// the dead logpersist preference that spins Developer Options under ro.debuggable=1). Removes
 /// stale AOT artifacts so ART executes the updated bytecode, and syncs services.jar.prof when
 /// present (the Android 15 GSI ships no sibling .prof for Launcher3QuickStep.apk or Settings.apk).
-fn apply_apk_dex_patches(ext4_fs: &mut RecordingExt4) -> Result<()> {
+fn patch_services_jar_with_qmaster(orig_jar: &[u8]) -> Result<Vec<u8>> {
+    let base = patch_services_jar_for_qmaster(orig_jar)?;
+    patch_services_jar_bytes_raw(&base)
+}
+
+fn apply_apk_dex_patches(ext4_fs: &mut RecordingExt4, qmaster_installed: bool) -> Result<()> {
     type ArchivePatcher = fn(&[u8]) -> Result<Vec<u8>>;
+    let services_patcher: ArchivePatcher = if qmaster_installed {
+        patch_services_jar_with_qmaster
+    } else {
+        patch_services_jar
+    };
     let targets: [(&str, &str, Option<&str>, ArchivePatcher); 3] = [
         (
             SERVICES_JAR_PATH,
             SERVICES_OAT_STEM,
             Some(SERVICES_PROF_PATH),
-            patch_services_jar,
+            services_patcher,
         ),
         (
             LAUNCHER3_APK_PATH,
@@ -1704,6 +1745,308 @@ pub fn compile_gsi_ext4(
     )
 }
 
+fn is_sony_font_file(file_name: &str) -> bool {
+    file_name.ends_with(".ttf")
+        && (file_name.starts_with("SST")
+            || file_name.starts_with("PSColorEmoji")
+            || file_name.contains("SONY"))
+}
+
+fn list_ext4_regular_files<S: Ext4Storage>(fs: &Ext4Fs<S>, dir: &str) -> Vec<String> {
+    let Ok(entries) = fs.read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .into_iter()
+        .filter_map(|e| {
+            let name = std::str::from_utf8(&e.name).ok()?.to_owned();
+            if name == "." || name == ".." {
+                return None;
+            }
+            let full = format!("{dir}/{name}");
+            let is_reg = fs
+                .stat(&full)
+                .map(|s| (s.mode & EXT4_S_IFMT) == EXT4_S_IFREG)
+                .unwrap_or(false);
+            is_reg.then_some(name)
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+fn copy_fw_matching_dir(
+    src_fs: &Ext4Fs<ReadOnlyExt4File>,
+    src_dir: &str,
+    dst_fs: &mut RecordingExt4,
+    dst_dir: &str,
+    selinux_ctx: &[u8],
+    pred: impl Fn(&str) -> bool,
+) -> Result<usize> {
+    let mut copied = 0usize;
+    for name in list_ext4_regular_files(src_fs, src_dir) {
+        if !pred(&name) {
+            continue;
+        }
+        let bytes = src_fs
+            .read_file(&format!("{src_dir}/{name}"))
+            .with_context(|| format!("Failed reading {src_dir}/{name}"))?;
+        dst_fs.write_root_file_with_ctx(&bytes, &format!("{dst_dir}/{name}"), selinux_ctx)?;
+        copied += 1;
+    }
+    Ok(copied)
+}
+
+/// Installs Sony Qmaster and its companion privileged services, fonts, native libraries,
+/// permissions, CDB firmware assets, and Sony platform SELinux signers from stock firmware
+/// images (`system.img` and `system_ext.img`). Returns `true` when Qmaster was present and
+/// installed (both Bengal and Parrot stock OTAs), or `false` on synthetic test fixtures.
+fn install_qmaster_and_sony_apps(
+    ext4_fs: &mut RecordingExt4,
+    profile: &DeviceProfile,
+    firmware_dir: &Path,
+) -> Result<bool> {
+    let sys_img_path = firmware_dir.join("system.img");
+    let sext_img_path = firmware_dir.join("system_ext.img");
+    if !sys_img_path.is_file() || !sext_img_path.is_file() {
+        return Ok(false);
+    }
+    let sext_fw = Ext4Fs::open_read_only(&sext_img_path)
+        .with_context(|| format!("Failed opening {}", sext_img_path.display()))?;
+    let Ok(qmaster_raw) = sext_fw.read_file("/priv-app/Qmaster/Qmaster.apk") else {
+        return Ok(false);
+    };
+    let sys_fw = Ext4Fs::open_read_only(&sys_img_path)
+        .with_context(|| format!("Failed opening {}", sys_img_path.display()))?;
+
+    let mut fonts_copied = copy_fw_matching_dir(
+        &sys_fw,
+        "/system/fonts",
+        ext4_fs,
+        "/system/fonts",
+        SYSTEM_FILE_CTX,
+        is_sony_font_file,
+    )?;
+    let prod_img_path = firmware_dir.join("product.img");
+    if prod_img_path.is_file() {
+        let prod_fw = Ext4Fs::open_read_only(&prod_img_path)
+            .with_context(|| format!("Failed opening {}", prod_img_path.display()))?;
+        fonts_copied += copy_fw_matching_dir(
+            &prod_fw,
+            "/fonts",
+            ext4_fs,
+            "/system/fonts",
+            SYSTEM_FILE_CTX,
+            is_sony_font_file,
+        )?;
+    }
+    if fonts_copied > 0 && ext4_fs.inner.exists("/system/etc/fonts.xml") {
+        let orig_fonts = ext4_fs.read_required("/system/etc/fonts.xml")?;
+        let patched_fonts = patch_fonts_xml_text(&String::from_utf8_lossy(&orig_fonts))?;
+        ext4_fs.write_root_file_with_ctx(
+            patched_fonts.as_bytes(),
+            "/system/etc/fonts.xml",
+            SYSTEM_FILE_CTX,
+        )?;
+    }
+
+    let libs_copied = copy_fw_matching_dir(
+        &sys_fw,
+        "/system/lib64",
+        ext4_fs,
+        "/system/lib64",
+        SYSTEM_LIB_CTX,
+        |file_name| {
+            file_name == "libSecSrvWrapper.so"
+                || file_name == "libcdbwrapperjni.so"
+                || file_name.starts_with("vendor.sie.hardware.")
+        },
+    )?;
+    if libs_copied > 0 && ext4_fs.inner.exists("/system/etc/public.libraries.txt") {
+        ext4_fs.patch_text_with_ctx("/system/etc/public.libraries.txt", SYSTEM_FILE_CTX, |orig| {
+            if orig.contains("libSecSrvWrapper.so") {
+                orig.to_owned()
+            } else {
+                format!("{}\nlibSecSrvWrapper.so nopreload\n", orig.trim_end_matches('\n'))
+            }
+        })?;
+    }
+
+    let cdb_copied = copy_fw_matching_dir(
+        &sext_fw,
+        "/priv-app/ota_package/cdb",
+        ext4_fs,
+        "/system/system_ext/priv-app/ota_package/cdb",
+        SYSTEM_FILE_CTX,
+        |_| true,
+    )?;
+
+    for subdir in ["permissions", "default-permissions", "sysconfig"] {
+        let src_dir = format!("/etc/{subdir}");
+        for xml_name in list_ext4_regular_files(&sext_fw, &src_dir) {
+            if !xml_name.ends_with(".xml") || (!xml_name.contains("sie") && !xml_name.contains("qlite"))
+            {
+                continue;
+            }
+            let Ok(raw_xml) = sext_fw.read_file(&format!("{src_dir}/{xml_name}")) else {
+                continue;
+            };
+            let dst_path = format!("/system/system_ext/etc/{subdir}/{xml_name}");
+            let out_bytes = if subdir == "default-permissions" && xml_name.contains("qlite") {
+                let text = String::from_utf8_lossy(&raw_xml);
+                patch_default_permissions_qlite_xml(&text)?.into_bytes()
+            } else {
+                raw_xml
+            };
+            ext4_fs.write_root_file(&out_bytes, &dst_path)?;
+        }
+    }
+
+    let patched_qmaster =
+        patch_qmaster_apk_bytes(qmaster_raw, profile.extra_qmaster_stripped_components)
+            .context("Failed patching Qmaster.apk")?;
+    ext4_fs.write_root_file(
+        &patched_qmaster,
+        "/system/system_ext/priv-app/Qmaster/Qmaster.apk",
+    )?;
+
+    if let Ok(systemui_raw) = sext_fw.read_file("/priv-app/System-UI/System-UI.apk") {
+        let patched_systemui = patch_systemui_apk_bytes(systemui_raw)
+            .context("Failed patching System-UI.apk")?;
+        ext4_fs.write_root_file(
+            &patched_systemui,
+            "/system/system_ext/priv-app/System-UI/System-UI.apk",
+        )?;
+    }
+
+    if let Ok(bytes) = sext_fw.read_file("/priv-app/Updater/Updater.apk") {
+        ext4_fs.write_root_file(&bytes, "/system/system_ext/priv-app/Updater/Updater.apk")?;
+    }
+    if let Ok(auth_raw) = sext_fw.read_file("/priv-app/AuthServiceHost/AuthServiceHost.apk") {
+        let patched_auth = patch_authservicehost_apk_bytes(auth_raw)
+            .context("Failed patching AuthServiceHost.apk")?;
+        ext4_fs.write_root_file(
+            &patched_auth,
+            "/system/system_ext/priv-app/AuthServiceHost/AuthServiceHost.apk",
+        )?;
+    }
+
+    let signer = QHenSigner::embedded_testkey()?;
+    for (apk_name, is_audio) in [
+        ("AudioServiceHost", true),
+        ("PushNotificationServiceHost", false),
+    ] {
+        let src_path = format!("/priv-app/{apk_name}/{apk_name}.apk");
+        if let Ok(raw_apk) = sext_fw.read_file(&src_path) {
+            let patched = patch_and_resign_sony_priv_apk(&raw_apk, is_audio, &signer)
+                .with_context(|| format!("Failed patching & resigning {apk_name}.apk"))?;
+            ext4_fs.write_root_file(&patched, &format!("/system/system_ext{src_path}"))?;
+        }
+    }
+
+    // Merge Sony's platform signer(s) from stock plat_mac_permissions.xml and grant
+    // seinfo=platform to com.qhen + resigned AudioServiceHost/PushNotificationServiceHost.
+    let gsi_mac = ext4_fs.read_required(PLAT_MAC_PERMISSIONS_PATH)?;
+    let stock_mac = sys_fw.read_file(PLAT_MAC_PERMISSIONS_PATH).ok();
+    let merged_mac = merge_plat_mac_permissions_xml(
+        &gsi_mac,
+        stock_mac.as_deref(),
+        PLATFORM_SEINFO_PACKAGES,
+        &signer.cert_hex(),
+    )?;
+    ext4_fs.write_root_file_with_ctx(&merged_mac, PLAT_MAC_PERMISSIONS_PATH, MAC_PERMS_CTX)?;
+
+    println!(
+        "[+] Installed Qmaster + Sony priv-apps (fonts: {fonts_copied}, libs: {libs_copied}, cdb: {cdb_copied})"
+    );
+    Ok(true)
+}
+
+fn apply_qmaster_audio_elf_patches(
+    ext4_fs: &mut RecordingExt4,
+    profile: &DeviceProfile,
+    firmware_dir: &Path,
+    staged_overrides: &mut Vec<StagedOverride>,
+) -> Result<()> {
+    type BytesPatcher = fn(&[u8]) -> Result<Vec<u8>>;
+    let gsi_elf_patches: [(&str, u16, u32, &[u8], BytesPatcher); 5] = [
+        (
+            "/system/lib64/libwilhelm.so",
+            0o644,
+            AID_ROOT,
+            SYSTEM_LIB_CTX,
+            patch_gsi_libwilhelm_so,
+        ),
+        (
+            "/system/lib64/libaudiopolicyenginedefault.so",
+            0o644,
+            AID_ROOT,
+            SYSTEM_LIB_CTX,
+            patch_gsi_libaudiopolicyenginedefault_so,
+        ),
+        (
+            "/system/lib64/libaudiopolicymanagerdefault.so",
+            0o644,
+            AID_ROOT,
+            SYSTEM_LIB_CTX,
+            patch_gsi_libaudiopolicymanagerdefault_so,
+        ),
+        (
+            "/system/lib64/libaudiopolicycomponents.so",
+            0o644,
+            AID_ROOT,
+            SYSTEM_LIB_CTX,
+            patch_gsi_libaudiopolicycomponents_so,
+        ),
+        (
+            "/system/bin/audioserver",
+            0o755,
+            AID_SHELL,
+            b"u:object_r:audioserver_exec:s0\0",
+            patch_gsi_audioserver,
+        ),
+    ];
+
+    let mut patched_count = 0usize;
+    for (ext4_path, perm, gid, ctx, patcher) in gsi_elf_patches {
+        let Ok(orig_bytes) = ext4_fs.inner.read_file(ext4_path) else {
+            continue;
+        };
+        let patched = patcher(&orig_bytes)
+            .with_context(|| format!("Failed patching GSI audio ELF {ext4_path}"))?;
+        ext4_fs.write_file_with_meta(&patched, ext4_path, perm, AID_ROOT, gid, ctx)?;
+        patched_count += 1;
+    }
+
+    if profile.platform == Platform::Bengal {
+        let vendor_img = firmware_dir.join("vendor.img");
+        if vendor_img.is_file() {
+            let vend_fw = Ext4Fs::open_read_only(&vendor_img)
+                .with_context(|| format!("Failed opening {}", vendor_img.display()))?;
+            if let Ok(usb_hal_raw) = vend_fw.read_file("/lib64/hw/audio.usb.default.so") {
+                let usb_hal_patched = patch_vendor_audio_usb_default_so(&usb_hal_raw)
+                    .context("Failed patching /vendor/lib64/hw/audio.usb.default.so")?;
+                const STAGED_USB_HAL: &str = "/system/lib64/qhen_audio.usb.default.so";
+                const TARGET_USB_HAL: &str = "/vendor/lib64/hw/audio.usb.default.so";
+                ext4_fs.write_root_file_with_ctx(
+                    &usb_hal_patched,
+                    STAGED_USB_HAL,
+                    b"u:object_r:vendor_hal_file:s0\0",
+                )?;
+                staged_overrides.push(StagedOverride {
+                    staged_path: STAGED_USB_HAL,
+                    target_path: TARGET_USB_HAL,
+                    phase: MountPhase::PostFs,
+                });
+                patched_count += 1;
+            }
+        }
+    }
+
+    println!("[+] Applied {patched_count} Qmaster audio/haptics ELF patch(es)");
+    Ok(())
+}
+
 fn install_psw_firmware(
     ext4_fs: &mut RecordingExt4,
     psw_firmware: Option<&PswFirmwareBundle>,
@@ -1772,9 +2115,13 @@ pub fn compile_gsi_ext4_with_kmod(
     let mut ext4_fs = RecordingExt4::new(raw_fs);
 
     install_boot_layout(&mut ext4_fs, profile, &prune_paths, &qhen_sh, kmod_bytes)?;
-    let staged_overrides = install_firmware_extras(&mut ext4_fs, profile, &firmware_extras)?;
+    let mut staged_overrides = install_firmware_extras(&mut ext4_fs, profile, &firmware_extras)?;
     install_psw_firmware(&mut ext4_fs, psw_firmware.as_ref())?;
     install_stock_sectrace_libs(&mut ext4_fs, &fw_source)?;
+    let qmaster_installed = install_qmaster_and_sony_apps(&mut ext4_fs, profile, firmware_dir)?;
+    if qmaster_installed {
+        apply_qmaster_audio_elf_patches(&mut ext4_fs, profile, firmware_dir, &mut staged_overrides)?;
+    }
     install_bluetooth(&mut ext4_fs, profile, bluetooth_fw)?;
     install_dualsense_input_configs(&mut ext4_fs, profile)?;
     // Render qhen.rc after staging overrides so its bind-mounts, disabled-service stops, qhen.ko
@@ -1791,7 +2138,7 @@ pub fn compile_gsi_ext4_with_kmod(
     apply_prop_and_rc_patches(&mut ext4_fs, profile, &firmware_props, &pre_ueventd_mounts)?;
     apply_system_text_patches(&mut ext4_fs, profile.system_text_patches)?;
     apply_selinux_patches(&mut ext4_fs, profile)?;
-    apply_apk_dex_patches(&mut ext4_fs)?;
+    apply_apk_dex_patches(&mut ext4_fs, qmaster_installed)?;
 
     finalize_and_verify_ext4(img_path, ext4_fs)
 }

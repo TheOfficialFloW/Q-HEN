@@ -79,8 +79,8 @@ const EXTRA_RUNTIME_TUNING: &[(&str, &str)] = &[
 /// Validation profile for the bengal (bengal_515, eMMC, USB DualSense, HIDL HALs) platform.
 pub const PROFILE: DeviceProfile = DeviceProfile {
     platform: Platform::Bengal,
-    // Attrs: lightbar, mic_muted, screen_on, sleep.
-    qhen_sysfs_attr_count: 4,
+    // Attrs: lightbar, mic_muted, qmaster_fg, screen_on, sleep.
+    qhen_sysfs_attr_count: 5,
     extra_readonly_sysfs_attrs: &[],
     extra_boot_probe_cmd: "",
     is_external_usb_host_active: None,

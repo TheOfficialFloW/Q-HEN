@@ -12,6 +12,7 @@ use crate::platform::DeviceProfile;
 /// Stock firmware partitions consulted during GSI compilation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FwPartition {
+    Product,
     System,
     SystemExt,
     Vendor,
@@ -21,6 +22,7 @@ impl FwPartition {
     /// Canonical Android partition name without slot suffix or extension.
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Product => "product",
             Self::System => "system",
             Self::SystemExt => "system_ext",
             Self::Vendor => "vendor",
@@ -32,7 +34,7 @@ impl FwPartition {
 pub const REQUIRED_FW_PARTITIONS: &[FwPartition] = &[FwPartition::System, FwPartition::Vendor];
 
 /// Optional stock firmware partitions extracted from an input OTA when present.
-pub const OPTIONAL_FW_PARTITIONS: &[FwPartition] = &[FwPartition::SystemExt];
+pub const OPTIONAL_FW_PARTITIONS: &[FwPartition] = &[FwPartition::Product, FwPartition::SystemExt];
 
 /// Relative paths inside system_ext for the stock PlayStation Link adapter firmware bundle.
 pub const PSW_FIRMWARE_INFO_REL: &str = "priv-app/ota_package/psw/firmware_info.json";
@@ -87,7 +89,9 @@ impl FirmwareSource {
         let img_path = self.resolve_partition_image(partition)?;
         let ext4_path = match partition {
             FwPartition::System => format!("/system/{trimmed}"),
-            FwPartition::SystemExt | FwPartition::Vendor => format!("/{trimmed}"),
+            FwPartition::Product | FwPartition::SystemExt | FwPartition::Vendor => {
+                format!("/{trimmed}")
+            }
         };
         read_ext4_file(&img_path, &ext4_path)
     }

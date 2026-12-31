@@ -236,7 +236,9 @@ pub fn render_qhen_rc(
              property:persist.sys.qhen.lightbar=*\n    \
              write /sys/kernel/qhen/lightbar ${persist.sys.qhen.lightbar}\n\
              \non property:sys.qhen.mic_muted=*\n    \
-             write /sys/kernel/qhen/mic_muted ${sys.qhen.mic_muted}\n",
+             write /sys/kernel/qhen/mic_muted ${sys.qhen.mic_muted}\n\
+             \non property:sys.qhen.qmaster_fg=*\n    \
+             write /sys/kernel/qhen/qmaster_fg ${sys.qhen.qmaster_fg}\n",
         );
         if profile.platform == Platform::Bengal {
             let _ = write!(
@@ -277,7 +279,8 @@ pub fn render_qhen_rc(
          \non property:sys.user.0.ce_available=true\n    \
          exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} mount-extra\n\
          \non property:sys.boot_completed=1\n    \
-         chmod 0664 /sys/class/power_supply/battery/charge_control_limit\n"
+         chmod 0664 /sys/class/power_supply/battery/charge_control_limit\n    \
+         exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} grant-perms\n"
     );
     // Defer background and dex2oat cgroup throttling until boot completes to avoid slowing startup.
     for &(cgroup_path, value) in SHARED_POST_BOOT_CGROUP_WRITES {

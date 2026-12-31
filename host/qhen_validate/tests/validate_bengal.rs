@@ -375,13 +375,13 @@ fn boot_security_and_bind_mount_evaluators() {
     assert!(!eval_gsi_symlinks("product=/system/product\nsystem_ext=/system/system_ext\nadbd=/apex/com.android.adbd/bin/adbd\nshadowed_mounts=1").0);
 
     let live_se = format!(
-        "stored_sha={SAMPLE_SHA256}\ncil_sha={SAMPLE_SHA256}\nqhen_nodes=5\nbad_qhen=\n\
+        "stored_sha={SAMPLE_SHA256}\ncil_sha={SAMPLE_SHA256}\nqhen_nodes=6\nbad_qhen=\n\
          ctx_lb=u:object_r:qhen_ctrl_prop:s0\nctx_mm=u:object_r:qhen_ctrl_prop:s0\n\
          ctx_hs=u:object_r:qhen_ctrl_prop:s0\nctx_hw_rev=u:object_r:vendor_psn_prop:s0"
     );
     assert!(eval_sepolicy_live_labels(&live_se, &BENGAL).0);
     assert!(
-        !eval_sepolicy_live_labels(&live_se.replace("qhen_nodes=5", "qhen_nodes=6"), &BENGAL).0
+        !eval_sepolicy_live_labels(&live_se.replace("qhen_nodes=6", "qhen_nodes=7"), &BENGAL).0
     );
     assert!(
         !eval_sepolicy_live_labels(&live_se.replace("cil_sha=176a", "cil_sha=dead"), &BENGAL).0
@@ -946,6 +946,26 @@ fn bengal_platform_evaluators() {
     assert!(
         !eval_usb_dualsense_denylist(
             "usb_dump_ok=0\nds_card=\nds_out_refs=0\nmusic_dev=speaker(2)"
+        )
+        .0
+    );
+    // With Qmaster installed, DualSense USB output must remain registered for haptics (ds_out_refs >= 1)
+    // while media routing still stays on speaker (not usb_device).
+    assert!(
+        eval_usb_dualsense_denylist(
+            "usb_dump_ok=1\nqmaster_installed=1\nds_card=3\nds_out_refs=1\nmusic_dev=speaker(2)"
+        )
+        .0
+    );
+    assert!(
+        !eval_usb_dualsense_denylist(
+            "usb_dump_ok=1\nqmaster_installed=1\nds_card=3\nds_out_refs=0\nmusic_dev=speaker(2)"
+        )
+        .0
+    );
+    assert!(
+        !eval_usb_dualsense_denylist(
+            "usb_dump_ok=1\nqmaster_installed=1\nds_card=3\nds_out_refs=1\nmusic_dev=usb_device(4000)"
         )
         .0
     );

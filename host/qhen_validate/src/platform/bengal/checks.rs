@@ -131,13 +131,19 @@ pub fn eval_usb_dualsense_denylist(raw: &str) -> (bool, String) {
     let usb_dump_ok = kv_i64(&kv, "usb_dump_ok", 0) == 1;
     let ds_card = kv_str(&kv, "ds_card", "").trim();
     let ds_out_refs = kv_i64(&kv, "ds_out_refs", -1);
+    let qmaster_installed = kv_i64(&kv, "qmaster_installed", 0) == 1;
     let music_dev = kv_str(&kv, "music_dev", "").trim();
     let music_ok = !music_dev.is_empty() && !music_dev.contains("usb_device");
-    let ok = usb_dump_ok && ds_out_refs == 0 && music_ok;
+    let ds_out_ok = if qmaster_installed {
+        ds_out_refs >= 1
+    } else {
+        ds_out_refs == 0
+    };
+    let ok = usb_dump_ok && ds_out_ok && music_ok;
     (
         ok,
         format!(
-            "usb_dump_ok: {usb_dump_ok}, ds_card: {} (out_refs: {ds_out_refs}), music: {}",
+            "usb_dump_ok: {usb_dump_ok}, ds_card: {} (out_refs: {ds_out_refs}, qmaster: {qmaster_installed}), music: {}",
             if ds_card.is_empty() { "none" } else { ds_card },
             if music_dev.is_empty() {
                 "missing"
@@ -229,12 +235,14 @@ if [ -n "$ds_card" ]; then
     ds_out_refs=$(printf '%s\n' "$usb_dump" | awk -v target="card=$ds_card" '/alsa_devices=/{in_a=1} in_a{for (i=1; i<=NF; i++) {if ($i==target) hit=1; if (hit && $i=="has_output=true") bad++} if (/\}/) hit=0; if (/\]/) {in_a=0; hit=0}} END{print bad+0}')
 fi
 music_dev=$(dumpsys audio 2>/dev/null | grep -A 8 '^- STREAM_MUSIC:' | sed -n 's/^[[:space:]]*Devices: //p' | head -n 1)
-printf 'usb_dump_ok=%d\nds_card=%s\nds_out_refs=%s\nmusic_dev=%s\n' \
-    "$usb_dump_ok" "$ds_card" "$ds_out_refs" "$music_dev""#,
+qmaster_installed=0
+pm path com.playstation.qlite.qmaster >/dev/null 2>&1 && qmaster_installed=1
+printf 'usb_dump_ok=%d\nds_card=%s\nds_out_refs=%s\nqmaster_installed=%d\nmusic_dev=%s\n' \
+    "$usb_dump_ok" "$ds_card" "$ds_out_refs" "$qmaster_installed" "$music_dev""#,
         );
         check_eval(
             validator,
-            "UsbAlsaManager denylists DualSense (054c:0ce6) output",
+            "UsbAlsaManager DualSense (054c:0ce6) routing & STREAM_MUSIC isolation",
             eval_usb_dualsense_denylist(&ds_raw),
         );
     }

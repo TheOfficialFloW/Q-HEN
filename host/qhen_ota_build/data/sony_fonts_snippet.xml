@@ -1,0 +1,9 @@
+    <family name="sst">
+        <font weight="400" style="normal">SST-Roman.ttf</font>
+        <font weight="700" style="normal">SST-Bold.ttf</font>
+        <font weight="400" style="italic">SST-Italic.ttf</font>
+        <font weight="700" style="italic">SST-BoldItalic.ttf</font>
+    </family>
+    <family lang="und-Zsye">
+        <font weight="400" style="normal">PSColorEmoji.ttf</font>
+    </family>

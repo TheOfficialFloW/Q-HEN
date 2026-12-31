@@ -2,5 +2,4 @@
 <!-- Route the DualSense hardware mute button through GlobalKeyManager so com.qhen toggles mic mute
      and the mute LED without filtering all input events through an AccessibilityService. -->
 <global_keys version="1">
-    <key keyCode="KEYCODE_MUTE" component="com.qhen/.QHenMuteKeyReceiver" />
 </global_keys>

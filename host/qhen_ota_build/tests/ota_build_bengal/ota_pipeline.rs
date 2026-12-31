@@ -505,13 +505,13 @@ fn build_and_verify_stock_and_gsi_ota_modes() {
     };
 
     std::thread::scope(|scope| {
-        // Check firmware extraction: extracts system, vendor, and optional system_ext.
+        // Check firmware extraction: extracts system, vendor, and optional product/system_ext.
         scope.spawn(|| {
             let fw_dir = tmp_dir.join("fw_extract");
             let (fw_ver, _) = extract_firmware_partitions_from_ota(&input_pkg, &fw_dir).unwrap();
             assert_eq!(fw_ver, "15");
             assert!(fw_dir.join("system.img").is_file());
-            assert!(!fw_dir.join("product.img").exists());
+            assert!(fw_dir.join("product.img").is_file());
             assert!(fw_dir.join("vendor.img").is_file());
             assert!(fw_dir.join("system_ext.img").is_file());
             verify_firmware_matches_target(&FirmwareSource::new(&fw_dir), Platform::Bengal)

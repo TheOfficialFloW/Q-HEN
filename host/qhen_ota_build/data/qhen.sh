@@ -351,6 +351,22 @@ set_usb_device_mode() {
     return 0
 }
 
+# Grant Qmaster/AudioServiceHost runtime permissions and com.qhen's usage-stats
+# AppOp on boot so in-place GSI updates work without wiping /data.
+# GRANT_RUNTIME_PERMISSIONS and MANAGE_APP_OPS_MODES are signature|installer|verifier
+# (not signature|privileged), so a testkey-signed priv-app cannot hold them.
+grant_runtime_perms() {
+    appops set com.qhen GET_USAGE_STATS allow >/dev/null 2>&1 || true
+    for pkg in com.playstation.qlite.services.audioservicehost com.playstation.qlite.qmaster; do
+        pm path "$pkg" >/dev/null 2>&1 || continue
+        pm grant "$pkg" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
+    done
+    if pm path com.playstation.qlite.qmaster >/dev/null 2>&1; then
+        pm grant com.playstation.qlite.qmaster android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1 || true
+        pm grant com.playstation.qlite.qmaster android.permission.ACCESS_COARSE_LOCATION >/dev/null 2>&1 || true
+    fi
+}
+
 case "$1" in
     usb-host)
         with_hub_lock set_usb_device_mode 0
@@ -378,6 +394,9 @@ case "$1" in
         ;;
     mount-extra)
         mount_extra_partition
+        ;;
+    grant-perms)
+        grant_runtime_perms
         ;;
     *)
         exit 2

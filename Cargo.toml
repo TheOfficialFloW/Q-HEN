@@ -36,6 +36,8 @@ cms = { version = "0.3.0-rc.2", default-features = false }
 const-oid = { version = "0.10.3", features = ["db"] }
 crc32fast = "1.5.5"
 der = { version = "0.8.3", features = ["std"] }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+goblin = { version = "0.9.3", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
 hex = "0.4.3"
 libc = "0.2.191"
 lz4_flex = { version = "0.14.0", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }

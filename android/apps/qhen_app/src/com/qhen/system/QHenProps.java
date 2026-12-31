@@ -13,6 +13,7 @@ public final class QHenProps {
 
   public static final String LIGHTBAR = "persist.sys.qhen.lightbar";
   public static final String MIC_MUTED = "sys.qhen.mic_muted";
+  public static final String QMASTER_FG = "sys.qhen.qmaster_fg";
   public static final String HUB_STATE = "sys.qhen.hub_state";
   public static final String USB_DEVICE_MODE = "sys.qhen.usb_device_mode";
 

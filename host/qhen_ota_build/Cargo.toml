@@ -11,7 +11,11 @@ base64.workspace = true
 clap.workspace = true
 cms.workspace = true
 const-oid.workspace = true
+crc32fast.workspace = true
 der.workspace = true
+flate2.workspace = true
+goblin.workspace = true
+hex.workspace = true
 lzma-rust2 = { workspace = true, features = ["encoder"] }
 prost.workspace = true
 qhen_avb = { workspace = true, features = ["sign"] }

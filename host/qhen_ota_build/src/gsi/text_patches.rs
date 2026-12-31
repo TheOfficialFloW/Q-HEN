@@ -320,6 +320,14 @@ pub fn parse_firmware_build_props(
         AB_OTA_PARTITIONS_KEY.to_owned(),
         ab_ota_partitions.to_owned(),
     ));
+    // Expose stock ro.build.display.id as ro.build.display.fw for patched Sony APKs without
+    // overriding GSI's own ro.build.display.id.
+    if let Some(display_id) = system_props
+        .get("ro.build.display.id")
+        .filter(|val| !val.trim().is_empty())
+    {
+        collected.push(("ro.build.display.fw".to_owned(), display_id.clone()));
+    }
     Ok(collected)
 }
 
@@ -890,6 +898,107 @@ pub fn testkey_signing_cert_hex() -> Result<String> {
         bail!("Embedded TESTKEY_X509_PEM is not an ASN.1 DER SEQUENCE");
     }
     Ok(hex_encode(&cert_der))
+}
+
+/// Packages signed with the embedded AOSP testkey that require seinfo=platform in
+/// plat_mac_permissions.xml (com.qhen plus resigned Sony host APKs).
+pub const PLATFORM_SEINFO_PACKAGES: &[&str] = &[
+    "com.qhen",
+    "com.playstation.qlite.services.audioservicehost",
+    "com.playstation.qlite.services.pushnotificationservicehost",
+];
+
+/// Merges Sony's platform signer blocks from stock firmware's plat_mac_permissions.xml and
+/// registers `cert_hex` for `packages` with `seinfo=platform`.
+pub fn merge_plat_mac_permissions_xml(
+    gsi_mac: &[u8],
+    stock_mac: Option<&[u8]>,
+    packages: &[&str],
+    cert_hex: &str,
+) -> Result<Vec<u8>> {
+    let gsi_text = xml_parse_text(gsi_mac);
+    let gsi_doc = parse_xml(&gsi_text, "GSI plat_mac_permissions.xml")?;
+    let insert_pos = gsi_doc
+        .descendants()
+        .find(|node| node.has_tag_name("policy"))
+        .and_then(|node| xml_body_range(gsi_mac, node))
+        .map(|body| body.end)
+        .context("GSI plat_mac_permissions.xml is missing a closing </policy> tag")?;
+
+    let mut existing_sigs: HashSet<Vec<u8>> = gsi_doc
+        .descendants()
+        .filter(|node| node.has_tag_name("signer"))
+        .filter_map(|node| xml_attr_bytes(gsi_mac, node, "signature").map(|s| s.to_vec()))
+        .collect();
+
+    let mut inserted = Vec::new();
+    if let Some(stock_bytes) = stock_mac {
+        let stock_text = xml_parse_text(stock_bytes);
+        let stock_doc = parse_xml(&stock_text, "stock plat_mac_permissions.xml")?;
+        for node in stock_doc
+            .descendants()
+            .filter(|node| node.has_tag_name("signer"))
+        {
+            let Some(sig) = xml_attr_bytes(stock_bytes, node, "signature") else {
+                continue;
+            };
+            if existing_sigs.insert(sig.to_vec()) {
+                inserted.extend_from_slice(&stock_bytes[node.range()]);
+            }
+        }
+    }
+
+    if !cert_hex.is_empty() && !packages.is_empty() && existing_sigs.insert(cert_hex.as_bytes().to_vec()) {
+        let mut block = format!("<signer signature=\"{cert_hex}\">");
+        for pkg in packages {
+            block.push_str(&format!(
+                "<package name=\"{pkg}\"><seinfo value=\"platform\"/></package>"
+            ));
+        }
+        block.push_str("</signer>");
+        inserted.extend_from_slice(block.as_bytes());
+    }
+
+    if inserted.is_empty() {
+        return Ok(gsi_mac.to_vec());
+    }
+    Ok(apply_byte_edits(gsi_mac, vec![(insert_pos..insert_pos, inserted)]))
+}
+
+/// Appends Sony SST and PSColorEmoji font families to /system/etc/fonts.xml if not already present.
+pub fn patch_fonts_xml_text(original: &str) -> Result<String> {
+    if original.contains("name=\"sst\"") {
+        return Ok(original.to_owned());
+    }
+    let pos = original
+        .rfind("</familyset>")
+        .context("/system/etc/fonts.xml is missing closing </familyset>")?;
+    let mut out = String::with_capacity(original.len() + super::config::SONY_FONTS_SNIPPET_XML.len());
+    out.push_str(&original[..pos]);
+    out.push_str(super::config::SONY_FONTS_SNIPPET_XML);
+    out.push_str(&original[pos..]);
+    Ok(out)
+}
+
+/// Grants RECORD_AUDIO by default to AudioServiceHost in Sony's default-permissions-qlite XML.
+pub fn patch_default_permissions_qlite_xml(original: &str) -> Result<String> {
+    const AUDIO_HOST_PKG: &str = "com.playstation.qlite.services.audioservicehost";
+    if original.contains(AUDIO_HOST_PKG) && original.contains("android.permission.RECORD_AUDIO") {
+        return Ok(original.to_owned());
+    }
+    let pos = original
+        .rfind("</exceptions>")
+        .context("default-permissions-qlite XML is missing closing </exceptions>")?;
+    let snippet = concat!(
+        "    <exception package=\"com.playstation.qlite.services.audioservicehost\">\n",
+        "        <permission name=\"android.permission.RECORD_AUDIO\" fixed=\"false\" />\n",
+        "    </exception>\n",
+    );
+    let mut out = String::with_capacity(original.len() + snippet.len());
+    out.push_str(&original[..pos]);
+    out.push_str(snippet);
+    out.push_str(&original[pos..]);
+    Ok(out)
 }
 
 // Matches the stock PlayStation Portal keylayout entry for the DualSense hardware mic-mute button
