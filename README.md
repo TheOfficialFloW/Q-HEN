@@ -39,7 +39,7 @@ A Linux `x86_64` host is required to install Q-HEN.
 ```bash
 sudo apt update
 sudo apt install -y \
-    git curl python3 e2fsprogs util-linux adb \
+    git curl unzip python3 e2fsprogs util-linux adb \
     network-manager dnsmasq-base iptables iw
 ```
 
@@ -62,8 +62,8 @@ Download the latest prebuilt release from [GitHub Releases](https://github.com/T
 ```bash
 mkdir -p Q-HEN
 cd Q-HEN
-curl -fLO https://github.com/TheOfficialFloW/Q-HEN/releases/latest/download/qhen-build.tar.gz
-tar -xzf qhen-build.tar.gz
+curl -fLO https://github.com/TheOfficialFloW/Q-HEN/releases/latest/download/Q-HEN.zip
+unzip Q-HEN.zip
 ```
 
 If you prefer to build Q-HEN from source (or via Docker), see [BUILDING.md](BUILDING.md).

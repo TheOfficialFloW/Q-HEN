@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  ARCHIVE_NAME: "qhen-build.tar.gz"
+  ARCHIVE_NAME: "Q-HEN.zip"
 
 jobs:
   build:
@@ -56,7 +56,7 @@ jobs:
           test -d "${out_dir}/build/android"
           mkdir -p "${pkg_dir}"
 
-          tar -C "${out_dir}" -czf "${archive_path}" build
+          (cd "${out_dir}" && zip -qr "${archive_path}" build)
           archive_sha256="$(sha256sum "${archive_path}" | awk '{ print $1 }')"
 
           echo "[+] Exported files:"
@@ -125,7 +125,7 @@ jobs:
             title="Q-HEN (${short_sha})"
           fi
 
-          file_list="$(tar -tzf "${archive_path}" | grep -v '/$' | sort | sed 's/^/- `/' | sed 's/$/`/')"
+          file_list="$(unzip -Z1 "${archive_path}" | grep -v '/$' | sort | sed 's/^/- `/' | sed 's/$/`/')"
           cat > "${notes_path}" <<EOF
           Automated Q-HEN Docker build (\`build/host/\` and \`build/android/\`).
 
