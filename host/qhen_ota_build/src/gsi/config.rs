@@ -204,12 +204,11 @@ pub const fn dualsense_idc_text(internal: bool) -> &'static str {
 /// letting stock's vendor_psn_prop label apply instead of exported_default_prop.
 pub const COMMENTED_PLAT_PROPERTY_KEYS: &[&str] = &["ro.boot.hardware.revision"];
 
-/// Vendor VINTF manifest HALs dropped across all platforms for stopped Wi-Fi Display and SIE
-/// sectrace services so clients do not stall waiting on still-declared HALs.
+/// Vendor VINTF manifest HALs dropped across all platforms for stopped Wi-Fi Display services
+/// so clients do not stall waiting on still-declared HALs.
 pub const SHARED_DROPPED_VENDOR_VINTF_HALS: &[&str] = &[
     "vendor.qti.hardware.wifidisplaysession_aidl",
     "vendor.qti.hardware.wifidisplaysession",
-    "vendor.sie.hardware.sectrace",
 ];
 
 /// Vendor VINTF manifest fragments for disabled or absent hardware (GNSS, modem/radio/IMS/data,
@@ -274,14 +273,12 @@ pub const SHARED_STOPPED_BOOT_SERVICES: &[&str] = &[
 ];
 
 /// Services stopped only when the main vendor VINTF manifest is also masked without their HAL
-/// entries (wfdhdcp, wifidisplaysession, and vendor.sie.hardware.sectrace), avoiding stalls
-/// waiting on still-declared HALs. QTI Wi-Fi Display lacks its stock system_ext stack on GSI, and
-/// sectrace is only used for Sony's encrypted OTA updates.
+/// entries (wfdhdcp and wifidisplaysession), avoiding stalls waiting on still-declared HALs.
+/// QTI Wi-Fi Display lacks its stock system_ext stack on GSI.
 pub const STOPPED_MANIFEST_SERVICES: &[&str] = &[
     "wfdhdcphalservice",
     "wifidisplayhalservice",
     "wfdvndservice",
-    "vendor.sie.hardware.sectrace-2-0",
 ];
 
 /// Metadata describing a downloadable official GSI archive.
@@ -484,14 +481,31 @@ pub const SYSTEM_ONLY_BUILD_PROP_OVERRIDES: &[(&str, &str)] = &[(
     "odm,vendor,product,system_ext,system",
 )];
 
-/// Renders /system/etc/qhen.sh for profile by substituting its USB-hub configuration knobs.
-pub fn render_qhen_sh(profile: &DeviceProfile) -> String {
+/// Normalizes CRLF (and any stray CR) line endings to LF so embedded Android text assets stay
+/// valid even when compiled from a Windows checkout with `core.autocrlf=true`.
+pub fn normalize_lf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "")
+}
+
+/// Renders /system/etc/qhen.sh from an arbitrary template string by normalizing line endings to LF
+/// and substituting the profile's USB-hub configuration knobs.
+pub fn render_qhen_sh_from_template(template: &str, profile: &DeviceProfile) -> String {
     const HUB_VID_LINE: &str = "\nINTERNAL_HUB_VID=\"\"\n";
     const HUB_PID_LINE: &str = "\nINTERNAL_HUB_PID=\"\"\n";
     const HOST_FLAG_LINE: &str = "\nEXTERNAL_HOST_FLAG=\"\"\n";
-    debug_assert!(QHEN_SH.contains(HUB_VID_LINE));
-    debug_assert!(QHEN_SH.contains(HUB_PID_LINE));
-    debug_assert!(QHEN_SH.contains(HOST_FLAG_LINE));
+    let normalized = normalize_lf(template);
+    assert!(
+        normalized.contains(HUB_VID_LINE),
+        "qhen.sh template missing INTERNAL_HUB_VID assignment"
+    );
+    assert!(
+        normalized.contains(HUB_PID_LINE),
+        "qhen.sh template missing INTERNAL_HUB_PID assignment"
+    );
+    assert!(
+        normalized.contains(HOST_FLAG_LINE),
+        "qhen.sh template missing EXTERNAL_HOST_FLAG assignment"
+    );
     let (hub_vid, hub_pid) = profile.internal_hub_vid_pid.unwrap_or(("", ""));
     let hub_vid_replacement = format!("\nINTERNAL_HUB_VID=\"{hub_vid}\"\n");
     let hub_pid_replacement = format!("\nINTERNAL_HUB_PID=\"{hub_pid}\"\n");
@@ -499,10 +513,15 @@ pub fn render_qhen_sh(profile: &DeviceProfile) -> String {
         "\nEXTERNAL_HOST_FLAG=\"{}\"\n",
         profile.external_host_flag_path
     );
-    QHEN_SH
+    normalized
         .replacen(HUB_VID_LINE, &hub_vid_replacement, 1)
         .replacen(HUB_PID_LINE, &hub_pid_replacement, 1)
         .replacen(HOST_FLAG_LINE, &host_flag_replacement, 1)
+}
+
+/// Renders /system/etc/qhen.sh for profile by substituting its USB-hub configuration knobs.
+pub fn render_qhen_sh(profile: &DeviceProfile) -> String {
+    render_qhen_sh_from_template(QHEN_SH, profile)
 }
 
 /// Verifies that all device assets required for a full GSI OTA build of profile are embedded.

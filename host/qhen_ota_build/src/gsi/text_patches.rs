@@ -15,7 +15,7 @@ use roxmltree::{Document, Node};
 use crate::firmware::FirmwareSource;
 use crate::gsi::config::{
     BUILD_PROP_OVERRIDES, COMMENTED_PLAT_PROPERTY_KEYS, QHEN_PROPERTY_CONTEXTS,
-    QHEN_PROPERTY_CONTEXTS_MARKER, QHEN_SEPOLICY_CIL, QHEN_SEPOLICY_MARKER,
+    QHEN_PROPERTY_CONTEXTS_MARKER, QHEN_SEPOLICY_CIL, QHEN_SEPOLICY_MARKER, normalize_lf,
 };
 use crate::ota::patch::{ADB_SEPOLICY_MARKER, patch_adb_sepolicy_cil_text};
 use crate::ota::zip_sign::decode_pem_der;
@@ -486,8 +486,10 @@ pub fn patch_plat_sepolicy_cil(original: &str, extra_sepolicy_cil: &str) -> Stri
         combined.push_str(base);
         combined.push_str("\n\n");
     }
-    combined.push_str(QHEN_SEPOLICY_CIL.trim_end());
-    let extra = extra_sepolicy_cil.trim_end();
+    let qhen_cil = normalize_lf(QHEN_SEPOLICY_CIL);
+    combined.push_str(qhen_cil.trim_end());
+    let extra_cil = normalize_lf(extra_sepolicy_cil);
+    let extra = extra_cil.trim_end();
     if !extra.is_empty() {
         combined.push_str("\n\n");
         combined.push_str(extra);
@@ -520,7 +522,8 @@ pub fn patch_plat_property_contexts(original: &str) -> String {
     }
     let joined = output_lines.join("\n");
     let base = joined.trim_end();
-    let qhen_props = QHEN_PROPERTY_CONTEXTS.trim_end();
+    let qhen_props_norm = normalize_lf(QHEN_PROPERTY_CONTEXTS);
+    let qhen_props = qhen_props_norm.trim_end();
     if base.is_empty() {
         format!("{qhen_props}\n")
     } else {
@@ -707,7 +710,7 @@ pub(crate) fn xml_descendant_text<'a>(
 
 /// Removes /wfdhdcp DRM fqnames (dropping android.hardware.drm if empty) and every HAL listed in
 /// dropped_hals from a vendor VINTF manifest so framework clients and VINTF do not stall waiting on
-/// stopped or masked vendor services (such as Wi-Fi Display and sectrace). Leaves all other entries
+/// stopped or masked vendor services (such as Wi-Fi Display). Leaves all other entries
 /// intact. Idempotent.
 pub fn patch_vendor_vintf_manifest_xml(original: &str, dropped_hals: &[&str]) -> Result<String> {
     let doc = parse_xml(original, "vendor VINTF manifest")?;

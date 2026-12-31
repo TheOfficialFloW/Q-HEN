@@ -1,0 +1,5 @@
+# Enforce LF line endings for all text files across platforms (including Git for
+# Windows with core.autocrlf=true) so embedded Android boot assets such as
+# skip_mount.cfg and qhen.sh are never compiled with CRLF.
+* text=auto eol=lf
+host/qhen_ota_build/data/* text eol=lf

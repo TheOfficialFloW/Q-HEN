@@ -478,14 +478,6 @@ fn boot_security_and_bind_mount_evaluators() {
     assert!(!eval_vintf_and_app_masks("1\n1\nnonempty:/vendor/app/CneApp\nchecked:24", &BENGAL).0);
     assert!(
         eval_vintf_servicemanager_and_hidl(
-            "gk_manifest=1\nstripped_hits=0\ngk_svc=found\nchecked_hals=14\nleaked_hals=\n\
-             hidl_alloc=1\nhidl_mgr=1\nhidl_token=1\nhidl_mem=2",
-            &BENGAL
-        )
-        .0
-    );
-    assert!(
-        !eval_vintf_servicemanager_and_hidl(
             "gk_manifest=1\nstripped_hits=0\ngk_svc=found\nchecked_hals=13\nleaked_hals=\n\
              hidl_alloc=1\nhidl_mgr=1\nhidl_token=1\nhidl_mem=2",
             &BENGAL
@@ -494,7 +486,15 @@ fn boot_security_and_bind_mount_evaluators() {
     );
     assert!(
         !eval_vintf_servicemanager_and_hidl(
-            "gk_manifest=1\nstripped_hits=0\ngk_svc=found\nchecked_hals=14\n\
+            "gk_manifest=1\nstripped_hits=0\ngk_svc=found\nchecked_hals=12\nleaked_hals=\n\
+             hidl_alloc=1\nhidl_mgr=1\nhidl_token=1\nhidl_mem=2",
+            &BENGAL
+        )
+        .0
+    );
+    assert!(
+        !eval_vintf_servicemanager_and_hidl(
+            "gk_manifest=1\nstripped_hits=0\ngk_svc=found\nchecked_hals=13\n\
              leaked_hals=android.hardware.gnss.IGnss/default\n\
              hidl_alloc=1\nhidl_mgr=1\nhidl_token=1\nhidl_mem=2",
             &BENGAL

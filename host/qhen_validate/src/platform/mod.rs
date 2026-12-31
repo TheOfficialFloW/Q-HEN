@@ -462,7 +462,6 @@ const SHARED_ABSENT_AIDL_HALS: &[&str] = &[
     "android.hardware.drm.IDrmFactory/wfdhdcp",
     "android.hardware.drm.ICryptoFactory/wfdhdcp",
     "vendor.qti.hardware.wifidisplaysession_aidl.IWifiDisplaySession/default",
-    "vendor.sie.hardware.sectrace.ISecTrace/default",
     "vendor.qti.hardware.soter.ISoter/default",
     "vendor.qti.hardware.sensorscalibrate.ISensorsCalibrate/default",
     "vendor.qti.diaghal.IDiag/default",
@@ -494,7 +493,6 @@ const SHARED_STOPPED_BOOT_SERVICES: &[&str] = &[
 ];
 
 const SHARED_STOPPED_MANIFEST_SERVICES: &[&str] = &[
-    "vendor.sie.hardware.sectrace-2-0",
     "wfdhdcphalservice",
     "wfdvndservice",
     "wifidisplayhalservice",

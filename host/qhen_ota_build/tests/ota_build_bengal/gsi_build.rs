@@ -218,7 +218,7 @@ fn vendor_vintf_manifest_patch_strips_wfd_and_keeps_other_hals() {
     assert!(!patched.contains("wfdhdcp"));
     assert!(!patched.contains("android.hardware.drm"));
     assert!(!patched.contains("wifidisplaysession"));
-    assert!(!patched.contains("sectrace"));
+    assert!(patched.contains("sectrace"));
     assert!(patched.contains("IGatekeeper/default"));
     assert!(patched.contains("<version>33.0</version>"));
     assert_eq!(
@@ -1494,6 +1494,10 @@ fn bengal_profile_and_rc_contract() {
         "\non post-fs-data\n    \
          exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} wake-if-lit\n"
     )));
+    assert!(rc_text.contains(&format!(
+        "\non property:sys.user.0.ce_available=true\n    \
+         exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} mount-extra\n"
+    )));
     assert!(!rc_text.contains("vendor.display.enable_rounded_corner"));
     assert!(rc_text.contains(
         "\non property:init.svc.kernel-post-boot=stopped && property:sys.boot_completed=1\n    \
@@ -1502,7 +1506,7 @@ fn bengal_profile_and_rc_contract() {
          write /proc/sys/vm/watermark_scale_factor 100\n"
     ));
     assert!(!rc_text.contains("vendor.post_boot.parsed"));
-    assert!(rc_text.contains("\n    stop vendor.sie.hardware.sectrace-2-0\n"));
+    assert!(!rc_text.contains("\n    stop vendor.sie.hardware.sectrace-2-0\n"));
     assert!(rc_text.contains("\n    stop qfp-daemon\n"));
     assert!(rc_text.contains("\n    stop vendor.trustedui-1-0\n"));
     assert!(rc_text.contains("\n    stop vendor.qcc-trd\n"));
@@ -1510,6 +1514,42 @@ fn bengal_profile_and_rc_contract() {
     assert!(rc_text.contains("\n    stop vendor.sensors.qti\n"));
     assert!(rc_text.contains("\n    stop vendor.sensors-hal-2-1-multihal\n"));
     assert!(!rc_text.contains("dalvik.vm.heap"));
+}
+
+#[test]
+fn embedded_gsi_text_assets_and_crlf_normalization_stay_lf_only() {
+    use qhen_ota_build::gsi::config::{
+        DUALSENSE_IDC, PRIVAPP_PERMISSIONS_QHEN_XML, QHEN_EMPTY_VINTF_MANIFEST_XML,
+        QHEN_FEATURES_XML, QHEN_PROPERTY_CONTEXTS, QHEN_SEPOLICY_CIL, QHEN_SH, QHEN_SYSCONFIG_XML,
+        QHEN_UNAVAILABLE_FEATURES_XML, SKIP_MOUNT_CFG, normalize_lf, render_qhen_sh,
+        render_qhen_sh_from_template,
+    };
+
+    for (name, content) in [
+        ("skip_mount.cfg", SKIP_MOUNT_CFG),
+        ("qhen.sh", QHEN_SH),
+        ("qhen_sepolicy.cil", QHEN_SEPOLICY_CIL),
+        ("qhen_property_contexts", QHEN_PROPERTY_CONTEXTS),
+        ("dualsense.idc", DUALSENSE_IDC),
+        ("privapp-permissions-qhen.xml", PRIVAPP_PERMISSIONS_QHEN_XML),
+        ("qhen_empty_vintf_manifest.xml", QHEN_EMPTY_VINTF_MANIFEST_XML),
+        ("qhen_sysconfig.xml", QHEN_SYSCONFIG_XML),
+        ("qhen_features.xml", QHEN_FEATURES_XML),
+        ("qhen_unavailable_features.xml", QHEN_UNAVAILABLE_FEATURES_XML),
+    ] {
+        assert!(!content.contains('\r'), "{name} must not contain CR bytes");
+    }
+
+    assert_eq!(
+        normalize_lf("/oem\r\n/product\r\n/system_ext\r\n"),
+        "/oem\n/product\n/system_ext\n"
+    );
+
+    let expected = render_qhen_sh(&BENGAL);
+    let crlf_template = QHEN_SH.replace('\n', "\r\n");
+    let rendered = render_qhen_sh_from_template(&crlf_template, &BENGAL);
+    assert!(!rendered.contains('\r'));
+    assert_eq!(rendered, expected);
 }
 
 #[test]

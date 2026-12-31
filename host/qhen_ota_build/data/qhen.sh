@@ -17,6 +17,8 @@ USB_DRIVER_DIR=/sys/bus/usb/drivers/usb
 BACKLIGHT_DIR=/sys/class/backlight/panel0-backlight
 QHEN_SYSFS_DIR=/sys/kernel/qhen
 DUALSENSE_DEV=/dev/dualsense
+EXTRA_PART_DEV=/dev/block/mapper/extra
+EXTRA_MOUNT_DIR=/data/media/0/Extra
 # Optional lowercase hex VID/PID restricting USB port 1-1 matching when port 1-1
 # can also host external devices. When empty, 1-1 is always treated as the
 # dedicated internal hub.
@@ -87,6 +89,26 @@ grant_charge_limit_access() {
 tune_sysfs() {
     boot_sysfs
     grant_charge_limit_access
+    return 0
+}
+
+# Auto-mount an optional user-created logical partition (/dev/block/mapper/extra)
+# at /data/media/0/Extra (exposed to apps via FUSE as /sdcard/Extra). Never
+# formats the device automatically; skips silently if absent or unformatted.
+mount_extra_partition() {
+    [ -b "$EXTRA_PART_DEV" ] || return 0
+    [ -d /data/media/0 ] || return 0
+    if grep -q " $EXTRA_MOUNT_DIR " /proc/mounts 2>/dev/null; then
+        return 0
+    fi
+    mkdir -p "$EXTRA_MOUNT_DIR" 2>/dev/null || return 0
+    if ! mount -t ext4 -o noatime,nosuid,nodev "$EXTRA_PART_DEV" "$EXTRA_MOUNT_DIR" 2>/dev/null \
+        && ! mount -t f2fs -o noatime,nosuid,nodev "$EXTRA_PART_DEV" "$EXTRA_MOUNT_DIR" 2>/dev/null; then
+        return 0
+    fi
+    chown 1023:1023 "$EXTRA_MOUNT_DIR" 2>/dev/null || true
+    chmod 0775 "$EXTRA_MOUNT_DIR" 2>/dev/null || true
+    chcon u:object_r:media_rw_data_file:s0 "$EXTRA_MOUNT_DIR" 2>/dev/null || true
     return 0
 }
 
@@ -353,6 +375,9 @@ case "$1" in
         ;;
     dexopt)
         dexopt_patched_apps
+        ;;
+    mount-extra)
+        mount_extra_partition
         ;;
     *)
         exit 2

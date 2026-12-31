@@ -87,7 +87,7 @@ pub const PROFILE: DeviceProfile = DeviceProfile {
     forbidden_display_id_tokens: &[],
     extra_bind_mounts: EXTRA_BIND_MOUNTS,
     vendor_vintf_manifest: "/vendor/etc/vintf/manifest.xml",
-    stripped_vintf_regex: "wfdhdcp|wifidisplaysession|sectrace|camera\\.provider|postproc|nqnfc|android\\.hardware\\.nfc|secure_element|tetheroffload|dsi\\.ant|dpm\\.api|dpmservice|imscmservice|uceservice|data\\.factory|esepowermanager|cacert|data\\.connection|data\\.iwlan|data\\.latency|embmssl|hardware\\.fm|qccvndhal|radio\\.lpa|radio\\.uim|sensorscalibrate|soter|trustedui|tui_comm|ims\\.callinfo|ims\\.factory|imsrtpservice",
+    stripped_vintf_regex: "wfdhdcp|wifidisplaysession|camera\\.provider|postproc|nqnfc|android\\.hardware\\.nfc|secure_element|tetheroffload|dsi\\.ant|dpm\\.api|dpmservice|imscmservice|uceservice|data\\.factory|esepowermanager|cacert|data\\.connection|data\\.iwlan|data\\.latency|embmssl|hardware\\.fm|qccvndhal|radio\\.lpa|radio\\.uim|sensorscalibrate|soter|trustedui|tui_comm|ims\\.callinfo|ims\\.factory|imsrtpservice",
     extra_masked_vintf_fragments: EXTRA_MASKED_VINTF_FRAGMENTS,
     extra_absent_aidl_hals: &[],
     gatekeeper_hal: GatekeeperHal::Hidl,

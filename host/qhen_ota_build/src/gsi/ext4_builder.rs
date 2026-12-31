@@ -33,7 +33,7 @@ use crate::gsi::config::{
     STAGED_PSW_ADAPTER_AUTH_PATH, STAGED_PSW_ADAPTER_BIN_PATH, STAGED_PSW_FIRMWARE_DIR,
     STAGED_PSW_FIRMWARE_INFO_PATH, SYSTEM_BLUETOOTH_VINTF_FRAGMENT_PATH, SYSTEM_FILE_CTX,
     SYSTEM_ONLY_BUILD_PROP_OVERRIDES, VENDOR_APP_CTX, VENDOR_CFG_CTX, dualsense_idc_text,
-    gsi_prune_paths, render_qhen_sh,
+    gsi_prune_paths, normalize_lf, render_qhen_sh,
 };
 use crate::gsi::dex_patches::{
     patch_launcher3_apk, patch_services_jar, patch_settings_apk, refresh_art_profile_dex_checksums,
@@ -1070,15 +1070,18 @@ fn install_boot_layout(
         VENDOR_APP_CTX,
     )?;
     // Skip mounting /oem, /product, and /system_ext in first-stage init so empty or stock
-    // partitions do not shadow the GSI symlinks.
-    ext4_fs.write_root_file(SKIP_MOUNT_CFG.as_bytes(), SKIP_MOUNT_CFG_PATH)?;
+    // partitions do not shadow the GSI symlinks. Normalize to LF so CRLF checkouts never break
+    // fs_mgr's fnmatch() matching on mountpoint lines.
+    let skip_mount_cfg = normalize_lf(SKIP_MOUNT_CFG);
+    ext4_fs.write_root_file(skip_mount_cfg.as_bytes(), SKIP_MOUNT_CFG_PATH)?;
     // Profile-rendered helper invoked by qhen.rc for USB hub wake/sleep, sysfs tuning,
     // Bluetooth BD_ADDR initialization, and dexopt.
     ext4_fs.remove_targets(&["/system/etc/qhen_hub.sh"])?;
     ext4_fs.write_root_file(qhen_sh.as_bytes(), QHEN_SH_PATH)?;
     println!("[+] Installed {QHEN_SH_PATH}");
     for &(ext4_path, body, selinux_ctx) in STATIC_TEXT_ASSETS {
-        ext4_fs.write_root_file_with_ctx(body.as_bytes(), ext4_path, selinux_ctx)?;
+        let normalized = normalize_lf(body);
+        ext4_fs.write_root_file_with_ctx(normalized.as_bytes(), ext4_path, selinux_ctx)?;
         println!("[+] Installed {ext4_path}");
     }
     install_embedded_assets(ext4_fs, profile, kmod_bytes)?;
@@ -1297,7 +1300,8 @@ fn install_dualsense_input_configs(
         let kl_path = format!("{KEYLAYOUT_DIR}/Vendor_054c_Product_{}.kl", spec.product_id);
         let idc_path = format!("{IDC_DIR}/Vendor_054c_Product_{}.idc", spec.product_id);
         ext4_fs.write_root_file(&patched_bytes, &kl_path)?;
-        ext4_fs.write_root_file(dualsense_idc_text(spec.internal).as_bytes(), &idc_path)?;
+        let idc_text = normalize_lf(dualsense_idc_text(spec.internal));
+        ext4_fs.write_root_file(idc_text.as_bytes(), &idc_path)?;
         product_ids.push(spec.product_id);
     }
     println!(

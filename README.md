@@ -19,13 +19,12 @@ Q-HEN lets you unlock your PlayStation Portal and install an **Android 15 Generi
 | **CPU** | 8-core aarch64 (4× 300 MHz – 1.90 GHz + 4× 300 MHz – 2.40 GHz) |
 | **GPU** | Qualcomm Adreno 610 (320 MHz – 1.11 GHz) |
 | **RAM** | 4 GB |
-| **Storage** | 16 GB eMMC (~6.3 GB usable) |
+| **Storage** | 16 GB eMMC (~6.3 GB usable, up to ~8.8 GB with [extra partition](#extra-storage-partition-sdcardextra)) |
 | **Display** | 1920 × 1080, 60 Hz, 500 nits |
 | **OS / Kernel** | Android 15 (Linux 5.15.74) |
 
 ## Features
 
-- **Android 15 GSI:** Full Android app support with ~6 GB of usable storage.
 - **Bluetooth:** Wireless audio, controllers, keyboards, and mice.
 - **DualSense:** Full gamepad input, dual virtual touchpads, rumble, RGB lightbar tile, and mic-mute LED sync.
 - **PlayStation Link:** Native PULSE Explore / Elite support.
@@ -77,6 +76,13 @@ rustup target add aarch64-linux-android aarch64-unknown-linux-musl
 
 ## Build
 
+Clone the repository and run all subsequent build and installation commands from inside the `Q-HEN` directory:
+
+```bash
+git clone https://github.com/TheOfficialFloW/Q-HEN
+cd Q-HEN
+```
+
 Fetch Cargo dependencies once and build all host and Android artifacts:
 
 ```bash
@@ -107,7 +113,7 @@ You still need the host runtime tools (`e2fsprogs`, `util-linux`, `adb`, and for
 
 ### Prepare Exploit
 
-Clone the exploit repository:
+From inside the `Q-HEN` directory, clone the exploit repository:
 
 ```bash
 git clone https://github.com/milh0usec/psportal-6.0.0-root
@@ -219,6 +225,9 @@ adb pull /data/ota_package/PS_Portal_remote_player_8.0.0.zip .
 adb shell rm -f /data/ota_package/PS_Portal_remote_player_8.0.0.zip
 ```
 
+> [!IMPORTANT]
+> Keep a safe backup of `PS_Portal_remote_player_8.0.0.zip`! You will need it whenever you rebuild or update Q-HEN GSI, or if you ever want to return to stock firmware.
+
 ### Unlock Bootloader
 
 Run `qhen_unlock` to unlock the bootloader and install `qhen_init` and patched recovery. The device will reboot three times automatically — **do not power off the device**:
@@ -294,9 +303,103 @@ adb sideload PS_Portal_remote_player_8.0.0_stock.zip
 > [!CAUTION]
 > Passing `--unpatched` together with `--stock` builds an unpatched stock OTA. Installing it will **permanently remove the unlock and Q-HEN recovery**, and you will **not be able to return to Q-HEN**.
 
+## Play Protect Certification (GMS)
+
+A GMS GSI on PlayStation Portal is not OEM-certified, so each install must register its own decimal Google Services Framework (GSF) Android ID with Google. The exemption persists across slot reflashes; a factory reset generates a new ID that must be registered again.
+
+1. **Read the device's decimal GSF ID** (over Wi-Fi ADB, reconnect with `adb connect <ip>:5555` if `adb root` or `adb unroot` drops the session):
+
+   ```bash
+   adb root
+   adb shell 'grep "name=\"android_id\"" /data/user/0/com.google.android.gms/shared_prefs/Checkin.xml'
+   ```
+
+2. **Register it** at [https://www.google.com/android/uncertified/](https://www.google.com/android/uncertified/) using the numeric value from step 1.
+
+3. **Apply it immediately** (optional — otherwise wait up to ~24 hours for GMS check-in and its periodic `noncompliant_sync` job to refresh automatically):
+
+   ```bash
+   # Trigger a fresh GMS check-in to pull the updated registration status.
+   adb shell am broadcast -a android.server.checkin.CHECKIN -p com.google.android.gms
+   adb shell am broadcast -a android.provider.Telephony.SECRET_CODE -d android_secret_code://2432546 -p com.google.android.gms
+   sleep 5
+
+   # Clear stale pre-registration compliance caches so GMS fetches the new verdict live.
+   adb shell '
+     for cache_file in /data/user/0/*/cache/gmscompliance.pb; do
+       [ -f "$cache_file" ] || continue
+       am force-stop "$(echo "$cache_file" | cut -d/ -f5)"
+       rm -f "$cache_file"
+     done
+     am force-stop com.google.android.gms
+     rm -f /data/user/0/com.google.android.gms/files/gmscompliance/shared/cache.pb
+   '
+   adb unroot
+   ```
+
+4. **Reopen the Play Store** (other Google apps refresh on their next launch). If it still blocks you, wait a few minutes for propagation and repeat step 3.
+
 ## Mesa Turnip Driver
 
 Prebuilt Mesa Turnip Vulkan driver packages for the PlayStation Portal's Adreno 610 GPU — which can improve compatibility and boost performance in emulators that support custom Vulkan drivers — are available at [TheOfficialFloW/mesa](https://github.com/TheOfficialFloW/mesa) ([latest release](https://github.com/TheOfficialFloW/mesa/releases/latest)).
+
+## Reclaiming Storage
+
+Because the original PlayStation Portal only has ~6.3 GB of usable `/data` storage, Google app updates and Play Services can quickly consume over 700 MB. **We do not recommend doing this for normal use** — only run these commands if you really need to reclaim extra space and are comfortable with the compromises below. All commands are safe to run over `adb` without risking a brick (they only remove user-installed packages, clear app data, or revert updated system apps to their factory `/system` versions):
+
+| Target | Approx. Savings | Command | Compromise |
+| :--- | :--- | :--- | :--- |
+| **Android Data Restore Tool** | ~35 MB | `adb shell pm uninstall com.google.android.apps.restore` | Only needed for initial device-to-device migration (installed automatically by Play Store). Can be reinstalled from Play Store if needed. |
+| **Google TTS voice data** | ~19 MB | `adb shell pm clear com.google.android.tts` | Removes downloaded offline speech voices (re-downloads if text-to-speech is used). |
+| **Chrome & WebView updates** | ~25+ MB *(if updated)* | `adb shell pm uninstall-system-updates com.android.chrome; adb shell pm uninstall-system-updates com.google.android.webview` | Reverts to the factory Chrome/WebView versions (older web/security fixes). Note: the GSI ships Chrome, WebView, and Trichrome as compressed stubs on `/system` that decompress to ~260 MB in `/data/app` by default, so this only frees space beyond those base stubs. |
+| **Google Play Store updates & data** | ~155 MB | `adb shell pm uninstall-system-updates com.android.vending && adb shell pm clear com.android.vending` | Reverts to the factory Play Store version and resets Play Store settings; will self-update again when opened online. |
+| **Google Play Services updates & data** | ~575 MB | `adb shell pm uninstall-system-updates com.google.android.gms && adb shell pm clear com.google.android.gms` | Reverts to factory Play Services; resets Google app tokens and some newer apps may prompt to update GMS. Will silently re-update when online. |
+
+> [!NOTE]
+> Play Store and Play Services will re-download updates automatically when connected to the internet. Turn off **Auto-update apps** in Play Store settings to keep Chrome/WebView from re-updating, or disable Play Store / Play Services (`adb shell pm disable-user --user 0 <package>`) if you do not need Google services (disabling `com.google.android.gms` breaks Play Store, Google sign-in, FCM push notifications, and apps that depend on GMS).
+
+## Extra Storage Partition (`/sdcard/Extra`)
+
+The PlayStation Portal's `super` partition (`6.0 GiB`) leaves ~2.77 GiB unallocated after installing the Q-HEN Android 15 GSI. You can safely carve out an optional read-write logical partition named `extra` in that unused space (~2.5 GiB while keeping 256 MiB of headroom for future `fastboot flash system` updates), and Q-HEN will automatically mount it at `/sdcard/Extra` (`/data/media/0/Extra`) on every boot.
+
+1. Compute the available 1 MiB-aligned size dynamically via `lpdump`, create `extra` in `fastbootd`, and reboot:
+
+   ```bash
+   SIZE=$(adb shell lpdump --json | python3 -c '
+   import json, sys
+   d = json.load(sys.stdin)
+   max_sz = min([int(g["maximum_size"]) for g in d.get("groups", []) if int(g.get("maximum_size", 0)) > 0] or [int(d["super_device"]["total_size"]) - 4*1024*1024])
+   used_sz = int(d["super_device"]["used_size"])
+   reserve = 256 * 1024 * 1024  # headroom for future fastboot flash system updates
+   free = max(0, max_sz - used_sz - reserve)
+   print((free // (1024 * 1024)) * (1024 * 1024))
+   ')
+   echo "Creating extra: $SIZE bytes ($((SIZE / 1024 / 1024)) MiB)"
+
+   adb reboot fastboot
+   fastboot create-logical-partition extra "$SIZE"
+   fastboot reboot
+   ```
+
+2. Once Android boots back up, format `extra` once as `ext4` (with `-m 0` so no space is reserved for root) and mount it immediately (Q-HEN will auto-mount it on all future boots):
+
+   ```bash
+   adb root
+   adb shell 'mke2fs -t ext4 -m 0 -F /dev/block/mapper/extra && /system/bin/sh /system/etc/qhen.sh mount-extra'
+   ```
+
+To remove `extra` later (for example, before a full OTA sideload or to make room for a larger GSI):
+
+```bash
+adb reboot fastboot
+fastboot delete-logical-partition extra
+fastboot reboot
+```
+
+> [!NOTE]
+> - Flashing `system.img` via `fastbootd` will **not** corrupt `extra` (`fastbootd` grows `system` into the remaining free space or aborts safely if there isn't enough room).
+> - Sideloading a **full OTA** (`adb sideload`) replaces the target slot's dynamic partition table and will wipe `extra` — back up `/sdcard/Extra` and delete `extra` before sideloading a full OTA.
+> - Unlike `/data`, `extra` is unencrypted, and Android's **Settings → Storage** still reports `/data`'s free space (check `adb shell df -h /data/media/0/Extra` to see `extra`'s usage).
 
 ## Important Warnings
 

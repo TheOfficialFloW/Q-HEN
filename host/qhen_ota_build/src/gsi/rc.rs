@@ -274,6 +274,8 @@ pub fn render_qhen_rc(
         script,
         "\non property:sys.qhen.hub_state=sleep\n    \
          exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} sleep\n\
+         \non property:sys.user.0.ce_available=true\n    \
+         exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} mount-extra\n\
          \non property:sys.boot_completed=1\n    \
          chmod 0664 /sys/class/power_supply/battery/charge_control_limit\n"
     );
