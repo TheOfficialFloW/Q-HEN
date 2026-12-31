@@ -26,6 +26,10 @@ INTERNAL_HUB_VID=""
 INTERNAL_HUB_PID=""
 # Optional sysfs flag path reading 1 while external USB host mode is active.
 EXTERNAL_HOST_FLAG=""
+GPU_DEVFREQ=/sys/class/kgsl/kgsl-3d0/devfreq
+GPU_MAX_FREQ=1114800000
+GPU_MIN_FREQ=320000000
+STOCK_CPU_GOV=walt
 
 # Serialize hub power transitions because the hub driver's hubAllPowerCtrl
 # sysfs store has no internal locking. Locking the sysfs node directly avoids
@@ -367,12 +371,34 @@ grant_runtime_perms() {
     fi
 }
 
+perf_on() {
+    for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [ -w "$g" ] && echo performance > "$g" 2>/dev/null
+    done
+    [ -w "$GPU_DEVFREQ/min_freq" ] && echo "$GPU_MAX_FREQ" > "$GPU_DEVFREQ/min_freq" 2>/dev/null
+    return 0
+}
+
+perf_off() {
+    for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [ -w "$g" ] && echo "$STOCK_CPU_GOV" > "$g" 2>/dev/null
+    done
+    [ -w "$GPU_DEVFREQ/min_freq" ] && echo "$GPU_MIN_FREQ" > "$GPU_DEVFREQ/min_freq" 2>/dev/null
+    return 0
+}
+
 case "$1" in
     usb-host)
         with_hub_lock set_usb_device_mode 0
         ;;
     usb-device)
         with_hub_lock set_usb_device_mode 1
+        ;;
+    perf-on)
+        perf_on
+        ;;
+    perf-off)
+        perf_off
         ;;
     wake)
         with_hub_lock wake_if_requested

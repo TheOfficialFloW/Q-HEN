@@ -1400,6 +1400,14 @@ fn qhen_rc_tightens_sysfs_modes_and_hub_sh_phases() {
          \non property:sys.qhen.usb_device_mode=1\n    \
          exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh usb-device\n"
     ));
+    assert!(rc_text.contains(
+        "\non property:sys.qhen.perf_mode=1\n    \
+         exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh perf-on\n\
+         \non property:sys.qhen.perf_mode=0\n    \
+         exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh perf-off\n"
+    ));
+    assert!(QHEN_SH.contains("perf-on)") && QHEN_SH.contains("perf-off)"));
+    assert!(QHEN_PROPERTY_CONTEXTS.contains("sys.qhen.perf_mode"));
     assert!(!rc_text.contains("weakCtrl"));
     assert!(!rc_text.contains(&format!("{hub_sysfs}/wakeup")));
     assert!(!on_boot.contains("charge_control_limit"));

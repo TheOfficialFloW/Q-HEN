@@ -28,6 +28,11 @@
     <string name="tile_usb_dualsense" translatable="false">DualSense</string>
     <string name="tile_usb_usb_c" translatable="false">USB-C</string>
 
+    <!-- CPU/GPU Performance Mode Quick Settings tile (bengal) -->
+    <string name="tile_perf_label">Performance</string>
+    <string name="tile_perf_on">On</string>
+    <string name="tile_perf_off">Off</string>
+
     <!-- Battery charge limit (Settings > Battery) -->
     <string name="charge_limit_title">Charge limit</string>
     <string name="charge_limit_option_recommended">%1$s (recommended)</string>
