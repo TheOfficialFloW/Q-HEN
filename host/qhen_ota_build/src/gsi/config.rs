@@ -30,6 +30,7 @@ pub const AID_SHELL: u32 = 2000;
 
 /// NUL-terminated SELinux file contexts written to staged ext4 inodes.
 pub const SYSTEM_FILE_CTX: &[u8] = b"u:object_r:system_file:s0\0";
+pub const SYSTEM_LIB_CTX: &[u8] = b"u:object_r:system_lib_file:s0\0";
 pub const ROOTFS_CTX: &[u8] = b"u:object_r:rootfs:s0\0";
 pub const SEPOLICY_CTX: &[u8] = b"u:object_r:sepolicy_file:s0\0";
 pub const PROPERTY_CONTEXTS_CTX: &[u8] = b"u:object_r:property_contexts_file:s0\0";
@@ -68,6 +69,13 @@ pub const STAGED_PSW_ADAPTER_BIN_PATH: &str =
     "/system/system_ext/priv-app/ota_package/psw/psw_adapter.cfs.bin";
 pub const STAGED_PSW_ADAPTER_AUTH_PATH: &str =
     "/system/system_ext/priv-app/ota_package/psw/psw_adapter.cfs.auth.der";
+
+/// Stock /system/lib64 shared libraries bundled into GSI so qhen_pup_decrypt can talk to
+/// vendor.sie.hardware.sectrace@2.0-service directly from GSI.
+pub const STOCK_SECTRACE_SYSTEM_LIBS: &[&str] = &[
+    "lib64/libSecSrvWrapper.so",
+    "lib64/vendor.sie.hardware.sectrace@2.0.so",
+];
 
 /// On-device destination for the per-platform QHenFrameworksOverlay APK.
 pub const QHEN_FW_OVERLAY_NAME: &str = "QHenFrameworksOverlay.apk";

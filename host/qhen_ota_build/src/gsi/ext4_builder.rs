@@ -18,7 +18,7 @@ use qhen_sys::{format_size, sha256_bytes};
 
 use crate::avb::{parent_dir_or_dot, read_avb_footer_trailer};
 use crate::firmware::{
-    FirmwareExtras, FirmwareSource, PswFirmwareBundle, load_firmware_extras,
+    FirmwareExtras, FirmwareSource, FwPartition, PswFirmwareBundle, load_firmware_extras,
     verify_gsi_android_release, verify_stock_firmware_android_release,
 };
 use crate::gsi::config::{
@@ -31,7 +31,8 @@ use crate::gsi::config::{
     QHEN_SH_PATH, QHEN_SYSCONFIG_XML, QHEN_UNAVAILABLE_FEATURES_XML, ROOTFS_CTX, SEPOLICY_CTX,
     SHARED_DROPPED_VENDOR_VINTF_HALS, SKIP_MOUNT_CFG, SPARSE_HEADER_MAGIC,
     STAGED_PSW_ADAPTER_AUTH_PATH, STAGED_PSW_ADAPTER_BIN_PATH, STAGED_PSW_FIRMWARE_DIR,
-    STAGED_PSW_FIRMWARE_INFO_PATH, SYSTEM_BLUETOOTH_VINTF_FRAGMENT_PATH, SYSTEM_FILE_CTX,
+    STAGED_PSW_FIRMWARE_INFO_PATH, STOCK_SECTRACE_SYSTEM_LIBS,
+    SYSTEM_BLUETOOTH_VINTF_FRAGMENT_PATH, SYSTEM_FILE_CTX, SYSTEM_LIB_CTX,
     SYSTEM_ONLY_BUILD_PROP_OVERRIDES, VENDOR_APP_CTX, VENDOR_CFG_CTX, dualsense_idc_text,
     gsi_prune_paths, normalize_lf, render_qhen_sh,
 };
@@ -1722,6 +1723,24 @@ fn install_psw_firmware(
     Ok(())
 }
 
+fn install_stock_sectrace_libs(
+    ext4_fs: &mut RecordingExt4,
+    fw_source: &FirmwareSource,
+) -> Result<()> {
+    let mut installed = 0usize;
+    for rel_path in STOCK_SECTRACE_SYSTEM_LIBS {
+        let dest = format!("/system/{rel_path}");
+        if let Some(bytes) = fw_source.read_file(FwPartition::System, rel_path) {
+            ext4_fs.write_root_file_with_ctx(&bytes, &dest, SYSTEM_LIB_CTX)?;
+            installed += 1;
+        }
+    }
+    if installed > 0 {
+        println!("[+] Installed {installed} stock sectrace library(ies) into /system/lib64");
+    }
+    Ok(())
+}
+
 #[doc(hidden)]
 pub fn compile_gsi_ext4_with_kmod(
     img_path: &Path,
@@ -1739,7 +1758,8 @@ pub fn compile_gsi_ext4_with_kmod(
     );
     let firmware_props = parse_firmware_build_props(firmware_dir, profile.ab_ota_partitions)?;
     let firmware_extras = load_firmware_extras(firmware_dir, profile);
-    let psw_firmware = FirmwareSource::new(firmware_dir).load_psw_firmware()?;
+    let fw_source = FirmwareSource::new(firmware_dir);
+    let psw_firmware = fw_source.load_psw_firmware()?;
 
     validate_required_vendor_overrides(profile, &firmware_extras)?;
 
@@ -1754,6 +1774,7 @@ pub fn compile_gsi_ext4_with_kmod(
     install_boot_layout(&mut ext4_fs, profile, &prune_paths, &qhen_sh, kmod_bytes)?;
     let staged_overrides = install_firmware_extras(&mut ext4_fs, profile, &firmware_extras)?;
     install_psw_firmware(&mut ext4_fs, psw_firmware.as_ref())?;
+    install_stock_sectrace_libs(&mut ext4_fs, &fw_source)?;
     install_bluetooth(&mut ext4_fs, profile, bluetooth_fw)?;
     install_dualsense_input_configs(&mut ext4_fs, profile)?;
     // Render qhen.rc after staging overrides so its bind-mounts, disabled-service stops, qhen.ko

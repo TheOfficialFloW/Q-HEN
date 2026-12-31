@@ -343,24 +343,9 @@ A GMS GSI on PlayStation Portal is not OEM-certified, so each install must regis
 
 Prebuilt Mesa Turnip Vulkan driver packages for the PlayStation Portal's Adreno 610 GPU — which can improve compatibility and boost performance in emulators that support custom Vulkan drivers — are available at [TheOfficialFloW/mesa](https://github.com/TheOfficialFloW/mesa) ([latest release](https://github.com/TheOfficialFloW/mesa/releases/latest)).
 
-## Reclaiming Storage
-
-Because the original PlayStation Portal only has ~6.3 GB of usable `/data` storage, Google app updates and Play Services can quickly consume over 700 MB. **We do not recommend doing this for normal use** — only run these commands if you really need to reclaim extra space and are comfortable with the compromises below. All commands are safe to run over `adb` without risking a brick (they only remove user-installed packages, clear app data, or revert updated system apps to their factory `/system` versions):
-
-| Target | Approx. Savings | Command | Compromise |
-| :--- | :--- | :--- | :--- |
-| **Android Data Restore Tool** | ~35 MB | `adb shell pm uninstall com.google.android.apps.restore` | Only needed for initial device-to-device migration (installed automatically by Play Store). Can be reinstalled from Play Store if needed. |
-| **Google TTS voice data** | ~19 MB | `adb shell pm clear com.google.android.tts` | Removes downloaded offline speech voices (re-downloads if text-to-speech is used). |
-| **Chrome & WebView updates** | ~25+ MB *(if updated)* | `adb shell pm uninstall-system-updates com.android.chrome; adb shell pm uninstall-system-updates com.google.android.webview` | Reverts to the factory Chrome/WebView versions (older web/security fixes). Note: the GSI ships Chrome, WebView, and Trichrome as compressed stubs on `/system` that decompress to ~260 MB in `/data/app` by default, so this only frees space beyond those base stubs. |
-| **Google Play Store updates & data** | ~155 MB | `adb shell pm uninstall-system-updates com.android.vending && adb shell pm clear com.android.vending` | Reverts to the factory Play Store version and resets Play Store settings; will self-update again when opened online. |
-| **Google Play Services updates & data** | ~575 MB | `adb shell pm uninstall-system-updates com.google.android.gms && adb shell pm clear com.google.android.gms` | Reverts to factory Play Services; resets Google app tokens and some newer apps may prompt to update GMS. Will silently re-update when online. |
-
-> [!NOTE]
-> Play Store and Play Services will re-download updates automatically when connected to the internet. Turn off **Auto-update apps** in Play Store settings to keep Chrome/WebView from re-updating, or disable Play Store / Play Services (`adb shell pm disable-user --user 0 <package>`) if you do not need Google services (disabling `com.google.android.gms` breaks Play Store, Google sign-in, FCM push notifications, and apps that depend on GMS).
-
 ## Extra Storage Partition (`/sdcard/Extra`)
 
-The PlayStation Portal's `super` partition (`6.0 GiB`) leaves ~2.77 GiB unallocated after installing the Q-HEN Android 15 GSI. You can safely carve out an optional read-write logical partition named `extra` in that unused space (~2.5 GiB while keeping 256 MiB of headroom for future `fastboot flash system` updates), and Q-HEN will automatically mount it at `/sdcard/Extra` (`/data/media/0/Extra`) on every boot.
+The PlayStation Portal's `super` partition (`6.0 GiB`) leaves ~2.77 GiB unallocated after installing the Q-HEN Android 15 GSI. You can safely carve out an optional read-write logical partition named `extra` in that unused space, and Q-HEN will automatically mount it at `/sdcard/Extra` (`/data/media/0/Extra`) on every boot.
 
 1. Compute the available 1 MiB-aligned size dynamically via `lpdump`, create `extra` in `fastbootd`, and reboot:
 
@@ -400,6 +385,21 @@ fastboot reboot
 > - Flashing `system.img` via `fastbootd` will **not** corrupt `extra` (`fastbootd` grows `system` into the remaining free space or aborts safely if there isn't enough room).
 > - Sideloading a **full OTA** (`adb sideload`) replaces the target slot's dynamic partition table and will wipe `extra` — back up `/sdcard/Extra` and delete `extra` before sideloading a full OTA.
 > - Unlike `/data`, `extra` is unencrypted, and Android's **Settings → Storage** still reports `/data`'s free space (check `adb shell df -h /data/media/0/Extra` to see `extra`'s usage).
+
+## Reclaiming Storage
+
+Because the original PlayStation Portal only has ~6.3 GB of usable `/data` storage, Google app updates and Play Services can quickly consume over 700 MB. **We do not recommend doing this for normal use** — only run these commands if you really need to reclaim extra space and are comfortable with the compromises below. All commands are safe to run over `adb` without risking a brick (they only remove user-installed packages, clear app data, or revert updated system apps to their factory `/system` versions):
+
+| Target | Approx. Savings | Command | Compromise |
+| :--- | :--- | :--- | :--- |
+| **Android Data Restore Tool** | ~35 MB | `adb shell pm uninstall com.google.android.apps.restore` | Only needed for initial device-to-device migration (installed automatically by Play Store). Can be reinstalled from Play Store if needed. |
+| **Google TTS voice data** | ~19 MB | `adb shell pm clear com.google.android.tts` | Removes downloaded offline speech voices (re-downloads if text-to-speech is used). |
+| **Chrome & WebView updates** | ~25+ MB *(if updated)* | `adb shell pm uninstall-system-updates com.android.chrome; adb shell pm uninstall-system-updates com.google.android.webview` | Reverts to the factory Chrome/WebView versions (older web/security fixes). Note: the GSI ships Chrome, WebView, and Trichrome as compressed stubs on `/system` that decompress to ~260 MB in `/data/app` by default, so this only frees space beyond those base stubs. |
+| **Google Play Store updates & data** | ~155 MB | `adb shell pm uninstall-system-updates com.android.vending && adb shell pm clear com.android.vending` | Reverts to the factory Play Store version and resets Play Store settings; will self-update again when opened online. |
+| **Google Play Services updates & data** | ~575 MB | `adb shell pm uninstall-system-updates com.google.android.gms && adb shell pm clear com.google.android.gms` | Reverts to factory Play Services; resets Google app tokens and some newer apps may prompt to update GMS. Will silently re-update when online. |
+
+> [!NOTE]
+> Play Store and Play Services will re-download updates automatically when connected to the internet. Turn off **Auto-update apps** in Play Store settings to keep Chrome/WebView from re-updating, or disable Play Store / Play Services (`adb shell pm disable-user --user 0 <package>`) if you do not need Google services (disabling `com.google.android.gms` breaks Play Store, Google sign-in, FCM push notifications, and apps that depend on GMS).
 
 ## Important Warnings
 
