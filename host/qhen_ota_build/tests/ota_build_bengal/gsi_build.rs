@@ -1418,6 +1418,12 @@ fn qhen_rc_tightens_sysfs_modes_and_hub_sh_phases() {
     assert!(!rc_text.contains("wlan_logs"));
     assert!(!QHEN_SH.contains("restrict_hub_modes"));
     assert!(QHEN_SH.contains("flock -x 9"));
+    // perf-mode frequencies and the stock governor are read at runtime, not hardcoded.
+    assert!(!QHEN_SH.contains("GPU_MAX_FREQ="));
+    assert!(!QHEN_SH.contains("GPU_MIN_FREQ="));
+    assert!(!QHEN_SH.contains("STOCK_CPU_GOV"));
+    assert!(!QHEN_SH.contains("1114800000"));
+    assert!(!QHEN_SH.contains("320000000"));
 
     // boot_sysfs and tune_sysfs both silence FocalTech logging.
     let tmp = TempDir::new().expect("tempdir");
@@ -1451,6 +1457,65 @@ fn qhen_rc_tightens_sysfs_modes_and_hub_sh_phases() {
         .unwrap();
     assert!(tune_out.status.success());
     assert_eq!(fs::read_to_string(&fts_level).unwrap(), "0\n");
+}
+
+#[test]
+fn qhen_sh_perf_mode_reads_gpu_ceiling_and_restores_governors() {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    let cpu0_gov = root.join("cpu0/cpufreq/scaling_governor");
+    let cpu1_gov = root.join("cpu1/cpufreq/scaling_governor");
+    fs::create_dir_all(cpu0_gov.parent().unwrap()).unwrap();
+    fs::create_dir_all(cpu1_gov.parent().unwrap()).unwrap();
+    fs::write(&cpu0_gov, "walt\n").unwrap();
+    fs::write(&cpu1_gov, "performance\n").unwrap();
+
+    let gpu = root.join("gpu");
+    fs::create_dir_all(&gpu).unwrap();
+    fs::write(gpu.join("max_freq"), "1114800000\n").unwrap();
+    fs::write(gpu.join("min_freq"), "587000000\n").unwrap();
+    fs::write(gpu.join("available_frequencies"), "1114800000 587000000 320000000 430000000\n").unwrap();
+    let state = root.join("qhen_perf_state");
+
+    let (lib_body, _) = QHEN_SH
+        .split_once("\ncase \"$1\" in\n")
+        .expect("qhen.sh dispatch block");
+    let harness = format!(
+        "{lib_body}\n\
+         CPU_GOV_GLOB='{root}/cpu*/cpufreq/scaling_governor'\n\
+         GPU_DEVFREQ='{gpu}'\n\
+         PERF_STATE_FILE='{state}'\n\
+         \"$1\"\n",
+        root = root.display(),
+        gpu = gpu.display(),
+        state = state.display(),
+    );
+    let phase_path = root.join("perf.sh");
+    fs::write(&phase_path, harness).unwrap();
+    let run = |func: &str| {
+        let out = Command::new("sh")
+            .args([phase_path.to_str().unwrap(), func])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{func} failed: {:?}", out);
+    };
+
+    run("perf_on");
+    assert_eq!(fs::read_to_string(&cpu0_gov).unwrap(), "performance\n");
+    assert_eq!(fs::read_to_string(&cpu1_gov).unwrap(), "performance\n");
+    // Only governors that were not already "performance" are recorded.
+    assert_eq!(
+        fs::read_to_string(&state).unwrap(),
+        format!("{} walt\n", cpu0_gov.display())
+    );
+    assert_eq!(fs::read_to_string(gpu.join("min_freq")).unwrap(), "1114800000\n");
+
+    run("perf_off");
+    assert_eq!(fs::read_to_string(&cpu0_gov).unwrap(), "walt\n");
+    assert_eq!(fs::read_to_string(&cpu1_gov).unwrap(), "performance\n");
+    assert!(!state.exists());
+    // GPU floor comes from the lowest numeric entry in available_frequencies.
+    assert_eq!(fs::read_to_string(gpu.join("min_freq")).unwrap(), "320000000\n");
 }
 
 #[test]
