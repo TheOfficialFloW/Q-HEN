@@ -1997,6 +1997,116 @@ fn qhen_sh_bengal_knobs_and_wake_if_lit() {
 }
 
 #[test]
+fn qhen_sh_sleep_retries_until_dark_or_wake_requested() {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    let (lib_body, dispatch) = QHEN_SH.split_once("\ncase \"$1\" in\n").unwrap();
+    let all_pwr = root.join("hub/hubAllPowerCtrl");
+    let unbind = root.join("usb_drv/unbind");
+    let polls = root.join("polls");
+    for dir in ["hub", "bl", "qhen", "usb_devs", "usb_drv"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    fs::write(root.join("usb_drv/1-1"), "").unwrap();
+
+    // Runs the real sleep dispatch with sleep() replaced by on_poll, which also records whether
+    // the hub lock was free. Returns (exit ok, hubAllPowerCtrl, hubs unbound, polls).
+    let run_sleep = |brightness: &str, setup: &str, on_poll: &str| {
+        fs::write(&all_pwr, "1\n").unwrap();
+        fs::write(root.join("bl/brightness"), brightness).unwrap();
+        fs::write(root.join("state"), "sleep").unwrap();
+        fs::write(root.join("dualsense"), "").unwrap();
+        fs::write(&polls, "").unwrap();
+        let _ = fs::remove_file(&unbind);
+        let harness = format!(
+            "{lib_body}\n\
+             ROOT='{}'\n\
+             HUB_LOCK_TIMEOUT_S=0.2\n\
+             HUB_ALL_POWER_CTRL=\"$ROOT/hub/hubAllPowerCtrl\"\n\
+             HUB_DETECT_SHOW=\"$ROOT/hub/detectShow\"\n\
+             BACKLIGHT_DIR=\"$ROOT/bl\"\n\
+             QHEN_SYSFS_DIR=\"$ROOT/qhen\"\n\
+             USB_DEVICES_DIR=\"$ROOT/usb_devs\"\n\
+             USB_DRIVER_DIR=\"$ROOT/usb_drv\"\n\
+             DUALSENSE_DEV=\"$ROOT/dualsense\"\n\
+             getprop() {{ [ \"$1\" != sys.qhen.hub_state ] || cat \"$ROOT/state\"; }}\n\
+             light() {{ echo \"$1\" > \"$ROOT/bl/brightness\"; }}\n\
+             request_wake() {{ echo on > \"$ROOT/state\"; }}\n\
+             poll_count() {{ wc -l < \"$ROOT/polls\"; }}\n\
+             sleep() {{\n\
+             {on_poll}\n\
+             if flock -n \"$HUB_ALL_POWER_CTRL\" true; then echo free; else echo held; fi \\\n\
+             >> \"$ROOT/polls\"\n\
+             }}\n\
+             {setup}\n\
+             case \"$1\" in\n{dispatch}",
+            root.display(),
+        );
+        let path = root.join("sleep.sh");
+        fs::write(&path, harness).unwrap();
+        let out = Command::new("sh").arg(&path).arg("sleep").output().unwrap();
+        let polled = fs::read_to_string(&polls).unwrap();
+        assert!(!polled.contains("held"), "hub lock held while waiting");
+        (
+            out.status.success(),
+            fs::read_to_string(&all_pwr).unwrap().trim().to_owned(),
+            unbind.exists(),
+            polled.lines().count(),
+        )
+    };
+    let result =
+        |ok: bool, hub: &str, unbound: bool, polls: usize| (ok, hub.to_owned(), unbound, polls);
+
+    // A dark panel sleeps on the first attempt, even if hubAllPowerCtrl keeps reading 1 as it
+    // does in USB device mode.
+    assert_eq!(run_sleep("0", "", ":"), result(true, "0", true, 0));
+    assert_eq!(
+        run_sleep("0", "is_hub_power_on() { return 0; }", ":"),
+        result(true, "0", true, 0)
+    );
+
+    // A panel that goes dark late still powers the hub down.
+    assert_eq!(
+        run_sleep("100", "", "[ \"$(poll_count)\" -lt 2 ] || light 0"),
+        result(true, "0", true, 3)
+    );
+
+    // A hub lock timeout is retried once the other holder releases the lock.
+    assert_eq!(
+        run_sleep(
+            "0",
+            "exec 8< \"$HUB_ALL_POWER_CTRL\"; flock -x 8 8<&8",
+            "exec 8<&-"
+        ),
+        result(true, "0", true, 1)
+    );
+
+    // A wake request ends the retries without touching the hub, even if the panel is dark.
+    assert_eq!(
+        run_sleep("100", "", "light 0; request_wake"),
+        result(true, "1", false, 1)
+    );
+
+    // Retries are bounded while the panel stays lit.
+    assert_eq!(run_sleep("100", "", ":"), result(false, "1", false, 40));
+
+    // Losing the DualSense mid-teardown still power-cycles the hub. Sleep is retried only if the
+    // panel, and not a wake request, interrupted it.
+    let lose_dualsense = "collect_internal_hubs() {\n\
+                          bound_hubs=1-1\n\
+                          [ -e \"$DUALSENSE_DEV\" ] || return 0\n\
+                          rm \"$DUALSENSE_DEV\"\n";
+    assert_eq!(
+        run_sleep("0", &format!("{lose_dualsense}light 100\n}}"), "light 0"),
+        result(true, "0", true, 1)
+    );
+    assert_eq!(
+        run_sleep("0", &format!("{lose_dualsense}request_wake\n}}"), ":"),
+        result(true, "1", true, 0)
+    );
+}
+
+#[test]
 fn target_autodetection_aliases_and_firmware_source_slot_fallback() {
     assert_eq!(
         resolve_target_for_ota(&OtaMetadata::default(), Some("bengal_515")).unwrap(),
