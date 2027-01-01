@@ -39,6 +39,10 @@
     <string name="charge_limit_footer">Protect your battery by limiting charging. Charging stops at the selected percentage.</string>
     <string name="charge_limit_update_failed">Couldn\'t update the charge limit. Try again.</string>
 
+    <!-- Wi-Fi off during sleep (Settings > Battery) -->
+    <string name="sleep_wifi_title">Turn off Wi-Fi during sleep</string>
+    <string name="sleep_wifi_summary">Saves battery when not charging. Downloads and streaming stop while the screen is off.</string>
+
     <string name="overlay_service_label">Q-HEN PS Link Overlay</string>
     <string name="overlay_service_description">Displays floating PlayStation Link status and nearby-device banners.</string>
 
