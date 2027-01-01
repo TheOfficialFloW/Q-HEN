@@ -248,6 +248,13 @@ pub fn render_qhen_rc(
                  \non property:sys.qhen.usb_device_mode=1\n    \
                  exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} usb-device\n"
             );
+            let _ = write!(
+                script,
+                "\non property:sys.qhen.perf_mode=1\n    \
+                 exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} perf-on\n\
+                 \non property:sys.qhen.perf_mode=0\n    \
+                 exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} perf-off\n"
+            );
         }
     }
     // QHenPowerController drives a two-stage screen-off transition: off clears screen_on in

@@ -55,10 +55,13 @@ public class QHenApplication extends Application {
   private static final String LIGHTBAR_TILE_SPEC = "custom(com.qhen/.LightBarTileService)";
   private static final String USB_TILE_SPEC = "custom(com.qhen/.UsbModeTileService)";
   private static final String USB_TILE_CLASS = "UsbModeTileService";
+  private static final String PERF_TILE_SPEC = "custom(com.qhen/.PerfModeTileService)";
+  private static final String PERF_TILE_CLASS = "PerfModeTileService";
   private static final String SETTING_SYSUI_QS_TILES = "sysui_qs_tiles";
   private static final String PREFS_PSLINK = "qhen_pslink";
   private static final String PREF_QS_TILE_MIGRATED = "pslink_qs_tile_migrated";
   private static final String PREF_USB_TILE_MIGRATED = "usb_qs_tile_migrated";
+  private static final String PREF_PERF_TILE_MIGRATED = "perf_qs_tile_migrated";
 
   private static volatile QHenApplication sInstance;
   private static volatile boolean sQmasterForeground;
@@ -103,6 +106,7 @@ public class QHenApplication extends Application {
     preserveAccessibilityServices();
     ensurePsLinkTileMigrated();
     syncUsbModeTileAvailability();
+    syncPerfModeTileAvailability();
     psLinkController.start();
     powerController.start();
     for (QHenExtension extension : loadedExtensions) {
@@ -123,6 +127,9 @@ public class QHenApplication extends Application {
     requestTileRefresh(this, LightBarTileService.class);
     if (UsbModeTileService.isSupported()) {
       requestTileRefresh(this, UsbModeTileService.class);
+    }
+    if (PerfModeTileService.isSupported()) {
+      requestTileRefresh(this, PerfModeTileService.class);
     }
     ChargeLimitSummaryProvider.notifyChanged(this);
     if (psLinkController != null) {
@@ -324,6 +331,26 @@ public class QHenApplication extends Application {
     }
   }
 
+  private static final class PerfQsTilesObserver extends ContentObserver {
+    private final ContentResolver resolver;
+    private final QHenApplication app;
+
+    PerfQsTilesObserver(Handler handler, ContentResolver resolver, QHenApplication app) {
+      super(handler);
+      this.resolver = resolver;
+      this.app = app;
+    }
+
+    @Override
+    public void onChange(boolean selfChange) {
+      app.ensurePerfModeTileMigrated();
+      SharedPreferences prefs = app.deviceProtectedPrefs;
+      if (prefs != null && prefs.getBoolean(PREF_PERF_TILE_MIGRATED, false)) {
+        resolver.unregisterContentObserver(this);
+      }
+    }
+  }
+
   private static final class BootOrUnlockReceiver extends BroadcastReceiver {
     private final QHenApplication app;
 
@@ -339,6 +366,7 @@ public class QHenApplication extends Application {
       }
       app.ensurePsLinkTileMigrated();
       app.syncUsbModeTileAvailability();
+      app.syncPerfModeTileAvailability();
       if (app.psLinkController != null) {
         app.psLinkController.onBootOrUnlock();
       }
@@ -525,6 +553,101 @@ public class QHenApplication extends Application {
       }
     } catch (Throwable err) {
       Log.w(TAG, "Deferred USB QS tile migration: " + err.getMessage());
+    }
+  }
+
+  /**
+   * Enables PerfModeTileService only on platforms supporting Q-HEN CPU/GPU performance mode
+   * (bengal), disables the tile component on other platforms, and performs a one-shot Quick
+   * Settings placement right after USB Hub.
+   */
+  void syncPerfModeTileAvailability() {
+    boolean supported = PerfModeTileService.isSupported();
+    try {
+      ComponentName component = new ComponentName(this, PerfModeTileService.class);
+      int desiredState =
+          supported
+              ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+              : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+      PackageManager pm = getPackageManager();
+      if (pm != null && pm.getComponentEnabledSetting(component) != desiredState) {
+        pm.setComponentEnabledSetting(component, desiredState, PackageManager.DONT_KILL_APP);
+      }
+      if (supported && pm != null) {
+        pm.getServiceInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS);
+      }
+    } catch (Throwable err) {
+      Log.w(TAG, "Failed updating PerfModeTileService component state: " + err.getMessage());
+      return;
+    }
+    if (!supported) {
+      return;
+    }
+    ensurePerfModeTileMigrated();
+    if (deviceProtectedPrefs != null
+        && !deviceProtectedPrefs.getBoolean(PREF_PERF_TILE_MIGRATED, false)) {
+      try {
+        ContentResolver resolver = getContentResolver();
+        Uri uri = Settings.Secure.getUriFor(SETTING_SYSUI_QS_TILES);
+        if (uri != null) {
+          resolver.registerContentObserver(
+              uri,
+              false,
+              new PerfQsTilesObserver(new Handler(Looper.getMainLooper()), resolver, this));
+        }
+      } catch (Throwable err) {
+        Log.w(
+            TAG, "Failed observing sysui_qs_tiles for Performance tile migration: " + err.getMessage());
+      }
+    }
+  }
+
+  void ensurePerfModeTileMigrated() {
+    if (deviceProtectedPrefs == null
+        || deviceProtectedPrefs.getBoolean(PREF_PERF_TILE_MIGRATED, false)) {
+      return;
+    }
+    try {
+      ContentResolver resolver = getContentResolver();
+      String raw = Settings.Secure.getString(resolver, SETTING_SYSUI_QS_TILES);
+      if (TextUtils.isEmpty(raw)) {
+        return;
+      }
+      String trimmed = raw.trim();
+      if (trimmed.isEmpty() || "default".equals(trimmed)) {
+        return;
+      }
+      List<String> tiles = new ArrayList<>();
+      for (String token : trimmed.split(",")) {
+        String entry = token.trim();
+        if (!entry.isEmpty() && !entry.contains(PERF_TILE_CLASS)) {
+          tiles.add(entry);
+        }
+      }
+      if (tiles.isEmpty()) {
+        return;
+      }
+      int anchorIndex = tiles.indexOf(USB_TILE_SPEC);
+      if (anchorIndex < 0) {
+        anchorIndex = tiles.indexOf(LIGHTBAR_TILE_SPEC);
+      }
+      if (anchorIndex < 0) {
+        anchorIndex = tiles.indexOf(PSLINK_TILE_SPEC);
+      }
+      if (anchorIndex < 0) {
+        anchorIndex = tiles.indexOf("bt");
+      }
+      if (anchorIndex < 0) {
+        anchorIndex = tiles.indexOf("internet");
+      }
+      tiles.add(anchorIndex + 1, PERF_TILE_SPEC);
+      String updated = TextUtils.join(",", tiles);
+      if (updated.equals(raw)
+          || Settings.Secure.putString(resolver, SETTING_SYSUI_QS_TILES, updated)) {
+        deviceProtectedPrefs.edit().putBoolean(PREF_PERF_TILE_MIGRATED, true).apply();
+      }
+    } catch (Throwable err) {
+      Log.w(TAG, "Deferred Performance QS tile migration: " + err.getMessage());
     }
   }
 

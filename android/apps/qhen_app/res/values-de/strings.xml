@@ -19,6 +19,11 @@
     <string name="tile_lightbar_silver">Silber</string>
     <string name="tile_lightbar_custom">Benutzerdefiniert</string>
 
+    <!-- CPU/GPU Performance Mode Quick Settings tile (bengal) -->
+    <string name="tile_perf_label">Leistung</string>
+    <string name="tile_perf_on">An</string>
+    <string name="tile_perf_off">Aus</string>
+
     <!-- Battery charge limit (Settings > Battery) -->
     <string name="charge_limit_title">Ladebegrenzung</string>
     <string name="charge_limit_option_recommended">%1$s (empfohlen)</string>

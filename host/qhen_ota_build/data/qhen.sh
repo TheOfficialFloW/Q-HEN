@@ -26,6 +26,11 @@ INTERNAL_HUB_VID=""
 INTERNAL_HUB_PID=""
 # Optional sysfs flag path reading 1 while external USB host mode is active.
 EXTERNAL_HOST_FLAG=""
+GPU_DEVFREQ=/sys/class/kgsl/kgsl-3d0/devfreq
+CPU_GOV_GLOB=/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor
+# Records "<governor path> <previous governor>" lines written by perf-on so
+# perf-off can restore the exact governors that were active before.
+PERF_STATE_FILE=/data/local/tmp/qhen_perf_state
 
 # Serialize hub power transitions because the hub driver's hubAllPowerCtrl
 # sysfs store has no internal locking. Locking the sysfs node directly avoids
@@ -367,12 +372,59 @@ grant_runtime_perms() {
     fi
 }
 
+perf_on() {
+    # Capture governors only on the first perf-on (no state file yet), so a
+    # redundant perf-on never discards the governors perf-off must restore.
+    capture=0
+    [ -s "$PERF_STATE_FILE" ] || capture=1
+    [ "$capture" = "1" ] && : > "$PERF_STATE_FILE" 2>/dev/null
+    for g in $CPU_GOV_GLOB; do
+        [ -w "$g" ] || continue
+        cur_gov=$(cat "$g" 2>/dev/null)
+        [ -n "$cur_gov" ] || continue
+        [ "$cur_gov" = "performance" ] && continue
+        if [ "$capture" = "1" ]; then
+            printf '%s %s\n' "$g" "$cur_gov" >> "$PERF_STATE_FILE" 2>/dev/null || continue
+        fi
+        echo performance > "$g" 2>/dev/null
+    done
+    gpu_max=$(cat "$GPU_DEVFREQ/max_freq" 2>/dev/null)
+    case "$gpu_max" in
+        ''|*[!0-9]*) ;;
+        *) [ -w "$GPU_DEVFREQ/min_freq" ] && echo "$gpu_max" > "$GPU_DEVFREQ/min_freq" 2>/dev/null ;;
+    esac
+    return 0
+}
+
+perf_off() {
+    if [ -r "$PERF_STATE_FILE" ]; then
+        while read -r g saved_gov; do
+            [ -n "$g" ] && [ -n "$saved_gov" ] && [ -w "$g" ] || continue
+            echo "$saved_gov" > "$g" 2>/dev/null
+        done < "$PERF_STATE_FILE"
+    fi
+    rm -f "$PERF_STATE_FILE" 2>/dev/null
+    gpu_min=$(tr -s ' \t\n' '\n' < "$GPU_DEVFREQ/available_frequencies" 2>/dev/null \
+        | grep -E '^[0-9]+$' | sort -n | head -n 1)
+    case "$gpu_min" in
+        ''|*[!0-9]*) ;;
+        *) [ -w "$GPU_DEVFREQ/min_freq" ] && echo "$gpu_min" > "$GPU_DEVFREQ/min_freq" 2>/dev/null ;;
+    esac
+    return 0
+}
+
 case "$1" in
     usb-host)
         with_hub_lock set_usb_device_mode 0
         ;;
     usb-device)
         with_hub_lock set_usb_device_mode 1
+        ;;
+    perf-on)
+        perf_on
+        ;;
+    perf-off)
+        perf_off
         ;;
     wake)
         with_hub_lock wake_if_requested

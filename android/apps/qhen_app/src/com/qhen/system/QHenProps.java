@@ -16,6 +16,7 @@ public final class QHenProps {
   public static final String QMASTER_FG = "sys.qhen.qmaster_fg";
   public static final String HUB_STATE = "sys.qhen.hub_state";
   public static final String USB_DEVICE_MODE = "sys.qhen.usb_device_mode";
+  public static final String PERF_MODE = "sys.qhen.perf_mode";
 
   private static final ExecutorService WORKER =
       Executors.newSingleThreadExecutor(
