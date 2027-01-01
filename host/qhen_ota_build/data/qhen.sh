@@ -373,15 +373,19 @@ grant_runtime_perms() {
 }
 
 perf_on() {
-    rm -f "$PERF_STATE_FILE" 2>/dev/null
+    # Capture governors only on the first perf-on (no state file yet), so a
+    # redundant perf-on never discards the governors perf-off must restore.
+    capture=0
+    [ -s "$PERF_STATE_FILE" ] || capture=1
+    [ "$capture" = "1" ] && : > "$PERF_STATE_FILE" 2>/dev/null
     for g in $CPU_GOV_GLOB; do
         [ -w "$g" ] || continue
         cur_gov=$(cat "$g" 2>/dev/null)
         [ -n "$cur_gov" ] || continue
         [ "$cur_gov" = "performance" ] && continue
-        # Save the governor only if the record was written, so a failed state
-        # write never leaves a CPU pinned without a way to restore it.
-        printf '%s %s\n' "$g" "$cur_gov" >> "$PERF_STATE_FILE" 2>/dev/null || continue
+        if [ "$capture" = "1" ]; then
+            printf '%s %s\n' "$g" "$cur_gov" >> "$PERF_STATE_FILE" 2>/dev/null || continue
+        fi
         echo performance > "$g" 2>/dev/null
     done
     gpu_max=$(cat "$GPU_DEVFREQ/max_freq" 2>/dev/null)
