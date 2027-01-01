@@ -1401,12 +1401,12 @@ fn qhen_rc_tightens_sysfs_modes_and_hub_sh_phases() {
          exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh usb-device\n"
     ));
     assert!(rc_text.contains(
-        "\non property:sys.qhen.perf_mode=1\n    \
-         exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh perf-on\n\
+        "\non property:sys.qhen.perf_mode=1 && property:sys.qhen.hub_state=*\n    \
+         exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh perf-sync\n\
          \non property:sys.qhen.perf_mode=0\n    \
-         exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh perf-off\n"
+         exec_background u:r:su:s0 root root -- /system/bin/sh /system/etc/qhen.sh perf-sync\n"
     ));
-    assert!(QHEN_SH.contains("perf-on)") && QHEN_SH.contains("perf-off)"));
+    assert!(!render_qhen_rc(&BENGAL, &[], false).contains("perf-sync"));
     assert!(QHEN_PROPERTY_CONTEXTS.contains("sys.qhen.perf_mode"));
     assert!(!rc_text.contains("weakCtrl"));
     assert!(!rc_text.contains(&format!("{hub_sysfs}/wakeup")));
@@ -1477,7 +1477,7 @@ fn qhen_sh_perf_mode_reads_gpu_ceiling_and_restores_governors() {
     fs::write(gpu.join("available_frequencies"), "1114800000 587000000 320000000 430000000\n").unwrap();
     let state = root.join("qhen_perf_state");
 
-    let (lib_body, _) = QHEN_SH
+    let (lib_body, dispatch) = QHEN_SH
         .split_once("\ncase \"$1\" in\n")
         .expect("qhen.sh dispatch block");
     let harness = format!(
@@ -1485,37 +1485,81 @@ fn qhen_sh_perf_mode_reads_gpu_ceiling_and_restores_governors() {
          CPU_GOV_GLOB='{root}/cpu*/cpufreq/scaling_governor'\n\
          GPU_DEVFREQ='{gpu}'\n\
          PERF_STATE_FILE='{state}'\n\
-         \"$1\"\n",
+         getprop() {{ cat '{root}/'\"$1\"; }}\n\
+         case \"$1\" in\n{dispatch}",
         root = root.display(),
         gpu = gpu.display(),
         state = state.display(),
     );
     let phase_path = root.join("perf.sh");
     fs::write(&phase_path, harness).unwrap();
-    let run = |func: &str| {
-        let out = Command::new("sh")
-            .args([phase_path.to_str().unwrap(), func])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{func} failed: {:?}", out);
+    let set_props = |perf_mode: &str, hub_state: &str| {
+        fs::write(root.join("sys.qhen.perf_mode"), perf_mode).unwrap();
+        fs::write(root.join("sys.qhen.hub_state"), hub_state).unwrap();
+    };
+    let spawn = || {
+        Command::new("sh")
+            .args([phase_path.to_str().unwrap(), "perf-sync"])
+            .spawn()
+            .unwrap()
+    };
+    let sync = |perf_mode: &str, hub_state: &str| {
+        set_props(perf_mode, hub_state);
+        assert!(spawn().wait().unwrap().success());
+    };
+    let assert_perf = |cpu0: &str, gpu_min: &str, saved: bool| {
+        assert_eq!(fs::read_to_string(&cpu0_gov).unwrap(), format!("{cpu0}\n"));
+        assert_eq!(fs::read_to_string(&cpu1_gov).unwrap(), "performance\n");
+        assert_eq!(
+            fs::read_to_string(gpu.join("min_freq")).unwrap(),
+            format!("{gpu_min}\n")
+        );
+        // Only governors that were not already "performance" are recorded.
+        assert_eq!(
+            fs::read_to_string(&state).ok(),
+            saved.then(|| format!("{} walt\n", cpu0_gov.display()))
+        );
     };
 
-    run("perf_on");
-    assert_eq!(fs::read_to_string(&cpu0_gov).unwrap(), "performance\n");
-    assert_eq!(fs::read_to_string(&cpu1_gov).unwrap(), "performance\n");
-    // Only governors that were not already "performance" are recorded.
-    assert_eq!(
-        fs::read_to_string(&state).unwrap(),
-        format!("{} walt\n", cpu0_gov.display())
-    );
-    assert_eq!(fs::read_to_string(gpu.join("min_freq")).unwrap(), "1114800000\n");
+    // Repeated events are idempotent, and screen-off keeps the saved governors.
+    for hub_state in ["on", "on", "off", "sleep", "sleep", "on"] {
+        sync("1", hub_state);
+        if hub_state == "on" {
+            assert_perf("performance", "1114800000", true);
+        } else {
+            // GPU floor comes from the lowest numeric entry in available_frequencies.
+            assert_perf("walt", "320000000", true);
+        }
+    }
 
-    run("perf_off");
-    assert_eq!(fs::read_to_string(&cpu0_gov).unwrap(), "walt\n");
-    assert_eq!(fs::read_to_string(&cpu1_gov).unwrap(), "performance\n");
-    assert!(!state.exists());
-    // GPU floor comes from the lowest numeric entry in available_frequencies.
-    assert_eq!(fs::read_to_string(gpu.join("min_freq")).unwrap(), "320000000\n");
+    // Turning the tile off while the screen is off sticks across wake.
+    sync("1", "sleep");
+    sync("0", "sleep");
+    assert_perf("walt", "320000000", false);
+    sync("0", "on");
+    assert_perf("walt", "320000000", false);
+
+    // Overlapping jobs settle on the last state.
+    for (perf_mode, hub_state) in [("1", "on"), ("1", "off"), ("1", "on"), ("0", "on")] {
+        let mut jobs = Vec::new();
+        for (perf_mode, hub_state) in [
+            ("1", "on"),
+            ("1", "off"),
+            ("0", "off"),
+            (perf_mode, hub_state),
+        ] {
+            set_props(perf_mode, hub_state);
+            jobs.push(spawn());
+        }
+        for mut job in jobs {
+            assert!(job.wait().unwrap().success());
+        }
+        if (perf_mode, hub_state) == ("1", "on") {
+            assert_perf("performance", "1114800000", true);
+        } else {
+            assert_perf("walt", "320000000", perf_mode == "1");
+        }
+    }
 }
 
 #[test]
