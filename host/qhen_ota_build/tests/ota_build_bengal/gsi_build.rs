@@ -1156,6 +1156,77 @@ axis 0x02   LTRIGGER
 }
 
 #[test]
+fn compile_gsi_ext4_installs_and_removes_optional_widevine_service() {
+    const MANIFEST: &str = "/system/etc/qhen_vendor_vintf_manifest.xml";
+    const SERVICE: &str = "/system/etc/qhen_widevine_service";
+    const NO_L1: &str = "/system/etc/qhen_widevine_no_l1.so";
+    const RC: &str = "/system/etc/init/qhen_widevine.rc";
+
+    let tmp = TempDir::new().expect("tempdir");
+    let gsi_path = tmp.path().join("gsi.img");
+    build_synthetic_gsi_ext4(&gsi_path, "15", false);
+    let fw_dir = tmp.path().join("fw_bengal");
+    build_bengal_firmware_dir(&fw_dir, true);
+    pack_firmware_dir_images(&fw_dir);
+
+    let mut service = b"\x7fELF\x02\x01".to_vec();
+    service.resize(18, 0);
+    service.extend_from_slice(b"\xb7\x00libbinder_ndk.so\0IDrmFactory\0");
+
+    let compile = |widevine: Option<&[u8]>| {
+        compile_gsi_ext4(&gsi_path, &BENGAL, &fw_dir, None, false, widevine)
+    };
+
+    let err = compile(Some(b"\x7fELF not arm64")).unwrap_err();
+    assert!(err.to_string().contains("AArch64"), "{err:#}");
+    let err = compile(Some(&service[..20])).unwrap_err();
+    assert!(err.to_string().contains("AIDL"), "{err:#}");
+    let err = compile(Some(&service)).unwrap_err();
+    assert!(err.to_string().contains("TrustedUISampleTest"), "{err:#}");
+
+    let vendor_dir = fw_dir.join("vendor");
+    fs::create_dir_all(vendor_dir.join("lib64")).unwrap();
+    fs::write(vendor_dir.join("bin/TrustedUISampleTest"), b"tool").unwrap();
+    fs::write(vendor_dir.join("lib64/liboemcrypto.so"), b"oemcrypto").unwrap();
+    pack_firmware_dir_images(&fw_dir);
+
+    // Compile twice to cover re-patching an image that already has the service.
+    for _ in 0..2 {
+        compile(Some(&service)).expect("compile with widevine");
+        let ext4_fs = Ext4Fs::open_read_only(&gsi_path).unwrap();
+        assert_eq!(ext4_fs.read_file(SERVICE).unwrap(), service);
+        assert_eq!(ext4_fs.stat(SERVICE).unwrap().mode & 0o777, 0o755);
+        assert_eq!(
+            read_xattr_value(&ext4_fs, SERVICE, "security.selinux"),
+            b"u:object_r:vendor_hal_drm_widevine_exec:s0\0"
+        );
+        assert!(ext4_fs.read_file(NO_L1).unwrap().is_empty());
+        let rc_text = String::from_utf8(ext4_fs.read_file(RC).unwrap()).unwrap();
+        for target in ["bin/TrustedUISampleTest", "lib64/liboemcrypto.so"] {
+            assert!(rc_text.contains(&format!("/vendor/{target} bind")));
+        }
+        let manifest = String::from_utf8(ext4_fs.read_file(MANIFEST).unwrap()).unwrap();
+        assert_eq!(manifest.matches("IDrmFactory/widevine").count(), 1);
+        let sepolicy = ext4_fs
+            .read_file("/system/etc/selinux/plat_sepolicy.cil")
+            .unwrap();
+        assert!(
+            String::from_utf8(sepolicy)
+                .unwrap()
+                .contains("(allow init vendor_file (file (mounton)))")
+        );
+    }
+
+    compile(None).expect("compile without widevine");
+    let ext4_fs = Ext4Fs::open_read_only(&gsi_path).unwrap();
+    for path in [SERVICE, NO_L1, RC] {
+        assert!(!ext4_fs.exists(path), "{path} should be removed");
+    }
+    let manifest = String::from_utf8(ext4_fs.read_file(MANIFEST).unwrap()).unwrap();
+    assert!(!manifest.contains("widevine"));
+}
+
+#[test]
 fn compile_gsi_ext4_applies_apk_dex_sysconfig_and_dualsense_patches_idempotently() {
     let tmp = TempDir::new().expect("tempdir");
     let gsi_path = tmp.path().join("gsi.img");
@@ -1231,7 +1302,7 @@ axis 0x04 RZ flat 10
     build_bengal_firmware_dir(&fw_dir, true);
     pack_firmware_dir_images(&fw_dir);
 
-    compile_gsi_ext4(&gsi_path, &BENGAL, &fw_dir, None, false).expect("first compile");
+    compile_gsi_ext4(&gsi_path, &BENGAL, &fw_dir, None, false, None).expect("first compile");
     let first_fs = Ext4Fs::open_read_only(&gsi_path).unwrap();
     let l3_after_first = first_fs.read_file(l3_path).unwrap();
     assert_eq!(first_fs.read_file(sp_path).unwrap(), sp_apk);
@@ -1304,7 +1375,7 @@ axis 0x04 RZ flat 10
     assert!(sysconfig_text.contains("<hidden-api-whitelisted-app package=\"com.qhen\" />"));
     drop(first_fs);
 
-    compile_gsi_ext4(&gsi_path, &BENGAL, &fw_dir, None, false).expect("second compile");
+    compile_gsi_ext4(&gsi_path, &BENGAL, &fw_dir, None, false, None).expect("second compile");
     let second_fs = Ext4Fs::open_read_only(&gsi_path).unwrap();
     assert_eq!(second_fs.read_file(sp_path).unwrap(), sp_apk);
     assert_eq!(second_fs.read_file(l3_path).unwrap(), l3_after_first);
@@ -2356,6 +2427,7 @@ fn end_to_end_bengal_gsi_img_build() {
                 None,
                 Some(custom_kmod_bytes),
                 false,
+                None,
             )
             .expect("compile bengal gsi with test kmod");
             let kmod_fs = Ext4Fs::open_read_only(&out_kmod_sys).unwrap();

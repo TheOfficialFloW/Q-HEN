@@ -1,0 +1,19 @@
+# Optional Widevine L3 DRM HAL (qhen_ota_build --widevine). The vendor partition is not modified.
+# The service is bind-mounted over an unused vendor test tool that no stock init script starts, so
+# it runs from /vendor/bin inside the vendor linker namespace. liboemcrypto.so is masked with an
+# empty file so the CDM stays in its software L3 path and never talks to the TEE.
+on post-fs
+    mount none /system/etc/qhen_widevine_service /vendor/bin/TrustedUISampleTest bind
+    mount none /system/etc/qhen_widevine_no_l1.so /vendor/lib64/liboemcrypto.so bind
+
+on post-fs-data
+    mkdir /data/vendor/mediadrm 0770 media mediadrm
+    restorecon_recursive /data/vendor/mediadrm
+
+service vendor.drm-widevine-hal /vendor/bin/TrustedUISampleTest
+    interface aidl android.hardware.drm.IDrmFactory/widevine
+    class hal
+    user media
+    group media mediadrm drmrpc system
+    ioprio rt 4
+    task_profiles ProcessCapacityHigh

@@ -101,6 +101,14 @@ pub struct Cli {
         help = "With --gsi, directory holding external Bluetooth firmware blobs for targets that require staged firmware"
     )]
     pub bluetooth_firmware_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "gsi",
+        conflicts_with = "stock",
+        help = "With --gsi, install a user-supplied arm64 Widevine AIDL DRM service as Widevine L3 (not included)"
+    )]
+    pub widevine: Option<PathBuf>,
 }
 
 /// Resolves Bluetooth firmware for profile. Returns Ok(None) for StockHidl platforms (rejecting an
@@ -216,6 +224,7 @@ pub fn run_build(args: &Cli) -> Result<()> {
             full: args.full,
             system_img: args.system_img.clone(),
             bluetooth_firmware_dir: args.bluetooth_firmware_dir.clone(),
+            widevine: args.widevine.clone(),
         }),
         _ => bail!("exactly one of --stock or --gsi must be specified"),
     }

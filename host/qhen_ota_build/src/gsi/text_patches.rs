@@ -763,6 +763,29 @@ pub fn patch_vendor_vintf_manifest_xml(original: &str, dropped_hals: &[&str]) ->
     apply_str_edits(original, edits)
 }
 
+/// Declares the AIDL IDrmFactory/widevine instance in a vendor VINTF manifest. Idempotent.
+pub fn add_widevine_vintf_hal(original: &str) -> Result<String> {
+    let doc = parse_xml(original, "vendor VINTF manifest")?;
+    require_xml_tags(&doc, "Vendor VINTF manifest", &["manifest"])?;
+    let declared = doc.descendants().any(|node| {
+        node.has_tag_name("fqname")
+            && node
+                .text()
+                .is_some_and(|text| text.trim() == "IDrmFactory/widevine")
+    });
+    if declared {
+        return Ok(original.to_owned());
+    }
+    let end = original
+        .rfind("</manifest>")
+        .context("Vendor VINTF manifest has no closing </manifest> tag")?;
+    let (head, tail) = original.split_at(end);
+    Ok(format!(
+        "{head}    <hal format=\"aidl\">\n        <name>{DRM_HAL_NAME}</name>\n        \
+         <version>1</version>\n        <fqname>IDrmFactory/widevine</fqname>\n    </hal>\n{tail}"
+    ))
+}
+
 /// Disables IPA offload (gIPAConfig=0) and WLAN firmware logging (gEnablefwlog=0) in stock
 /// WCNSS_qcom_cfg.ini because there is no modem/IPA data path (vendor.ipacm is stopped) and no
 /// firmware-log consumer (vendor.cnss_diag is stopped). Preserves line endings and comments;
