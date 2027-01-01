@@ -20,6 +20,8 @@ QHEN_SYSFS_DIR=/sys/kernel/qhen
 DUALSENSE_DEV=/dev/dualsense
 EXTRA_PART_DEV=/dev/block/mapper/extra
 EXTRA_MOUNT_DIR=/data/media/0/Extra
+FUSE_LOWER_DIR=/mnt/pass_through/0/emulated
+FUSE_LOWER_RETRIES=100
 # Optional lowercase hex VID/PID restricting USB port 1-1 matching when port 1-1
 # can also host external devices. When empty, 1-1 is always treated as the
 # dedicated internal hub.
@@ -98,15 +100,31 @@ tune_sysfs() {
     return 0
 }
 
+is_mounted() {
+    grep -q " $1 " /proc/mounts 2>/dev/null
+}
+
+# Wait until vold has bound /data/media to the FUSE daemon's lower directory. It
+# does so about 0.2 s after ce_available is set and without MS_REC, so a partition
+# mounted before that is missing there and apps only reach the empty directory
+# underneath. One mounted after it propagates. Give up after 10 s (100 x 0.1 s).
+wait_for_fuse_lower_dir() {
+    retries_left=$FUSE_LOWER_RETRIES
+    until is_mounted "$FUSE_LOWER_DIR"; do
+        [ "$retries_left" -gt 0 ] || return 1
+        sleep 0.1
+        retries_left=$((retries_left - 1))
+    done
+}
+
 # Auto-mount an optional user-created logical partition (/dev/block/mapper/extra)
 # at /data/media/0/Extra (exposed to apps via FUSE as /sdcard/Extra). Never
 # formats the device automatically; skips silently if absent or unformatted.
 mount_extra_partition() {
     [ -b "$EXTRA_PART_DEV" ] || return 0
     [ -d /data/media/0 ] || return 0
-    if grep -q " $EXTRA_MOUNT_DIR " /proc/mounts 2>/dev/null; then
-        return 0
-    fi
+    is_mounted "$EXTRA_MOUNT_DIR" && return 0
+    wait_for_fuse_lower_dir
     mkdir -p "$EXTRA_MOUNT_DIR" 2>/dev/null || return 0
     if ! mount -t ext4 -o noatime,nosuid,nodev "$EXTRA_PART_DEV" "$EXTRA_MOUNT_DIR" 2>/dev/null \
         && ! mount -t f2fs -o noatime,nosuid,nodev "$EXTRA_PART_DEV" "$EXTRA_MOUNT_DIR" 2>/dev/null; then

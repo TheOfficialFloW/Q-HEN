@@ -2041,6 +2041,65 @@ fn qhen_sh_bengal_knobs_and_wake_if_lit() {
 }
 
 #[test]
+fn qhen_sh_mount_extra_waits_for_fuse_lower_dir() {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    fs::create_dir_all(root.join("media")).unwrap();
+    fs::write(root.join("extra_dev"), "").unwrap();
+    let log = root.join("log");
+    let mounts = root.join("mounts");
+    let root_str = root.display().to_string();
+    let (lib_body, dispatch) = QHEN_SH.split_once("\ncase \"$1\" in\n").unwrap();
+    // Point the real functions at the temp dir; a regular file stands in for the block device.
+    let lib_body = lib_body
+        .replace("[ -b \"$EXTRA_PART_DEV\" ]", "[ -e \"$EXTRA_PART_DEV\" ]")
+        .replace("/data/media/0", &format!("{root_str}/media"))
+        .replace("/proc/mounts", &format!("{root_str}/mounts"));
+
+    // Runs the real mount-extra dispatch with vold binding the lower directory on poll bind_at.
+    // Returns what was logged: one "poll" per wait and "mount" once the partition is mounted.
+    let run = |mounted: &str, bind_at: u32| {
+        fs::write(&log, "").unwrap();
+        fs::write(&mounts, mounted).unwrap();
+        let harness = format!(
+            "{lib_body}\n\
+             ROOT='{root_str}'\n\
+             EXTRA_PART_DEV=\"$ROOT/extra_dev\"\n\
+             FUSE_LOWER_RETRIES=5\n\
+             polls=0\n\
+             sleep() {{\n\
+             echo poll >> \"$ROOT/log\"\n\
+             polls=$((polls + 1))\n\
+             [ \"$polls\" -ne {bind_at} ] || echo \"d $FUSE_LOWER_DIR f2fs rw\" >> \"$ROOT/mounts\"\n\
+             }}\n\
+             mount() {{ echo mount >> \"$ROOT/log\"; }}\n\
+             chown() {{ :; }}\n\
+             chcon() {{ :; }}\n\
+             case \"$1\" in\n{dispatch}"
+        );
+        let path = root.join("mount_extra.sh");
+        fs::write(&path, harness).unwrap();
+        let out = Command::new("sh")
+            .arg(&path)
+            .arg("mount-extra")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        fs::read_to_string(&log).unwrap().replace('\n', " ")
+    };
+
+    let lower = "d /mnt/pass_through/0/emulated f2fs rw\n";
+    // Already bound: mount at once.
+    assert_eq!(run(lower, 0), "mount ");
+    // Bound late: mount only after that.
+    assert_eq!(run("", 3), "poll poll poll mount ");
+    // Never bound: give up waiting and mount anyway.
+    assert_eq!(run("", 0), "poll poll poll poll poll mount ");
+    // Mounted before: nothing to do.
+    assert_eq!(run(&format!("d {root_str}/media/Extra ext4 rw\n"), 0), "");
+}
+
+#[test]
 fn qhen_sh_sleep_retries_until_dark_or_wake_requested() {
     let tmp = TempDir::new().expect("tempdir");
     let root = tmp.path();
