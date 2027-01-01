@@ -248,12 +248,13 @@ pub fn render_qhen_rc(
                  \non property:sys.qhen.usb_device_mode=1\n    \
                  exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} usb-device\n"
             );
+            // Also fires on each screen transition while performance mode is enabled.
             let _ = write!(
                 script,
-                "\non property:sys.qhen.perf_mode=1\n    \
-                 exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} perf-on\n\
+                "\non property:sys.qhen.perf_mode=1 && property:sys.qhen.hub_state=*\n    \
+                 exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} perf-sync\n\
                  \non property:sys.qhen.perf_mode=0\n    \
-                 exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} perf-off\n"
+                 exec_background u:r:su:s0 root root -- /system/bin/sh {QHEN_SH_PATH} perf-sync\n"
             );
         }
     }
