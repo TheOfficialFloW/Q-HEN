@@ -1,12 +1,7 @@
 //! In-place Dalvik DEX patchers for Android 15 GSI services.jar, Launcher3QuickStep.apk, and
 //! Settings.apk.
 //!
-//! services.jar patches:
-//! - DisplayRotation (rotationForOrientation, updateSettings, setUserRotation): lock the default
-//!   display to Surface.ROTATION_90 (1), USER_ROTATION_LOCKED (1), and accelerometer_rotation = 0.
-//!   The handheld mounts a native portrait 1080x1920 panel in landscape, so patching all three
-//!   methods keeps it in landscape across app orientation requests, Settings reloads, and explicit
-//!   rotation-lock changes while leaving secondary displays on stock behavior.
+//! services.jar patch:
 //! - UsbAlsaManager.<clinit> and isDeviceDenylisted(III)Z: validate AOSP's Sony controller
 //!   denylist entries and rewrite isDeviceDenylisted in place to keep DS4/DS4v2/DualSense (0x05C4,
 //!   0x09CC, 0x0CE6) denylisted for OUTPUT (1) (so controllers do not hijack audio output) while
@@ -25,32 +20,24 @@
 //!   ro.debuggable=1 (no logcatd daemon or logd.logpersistd.enable=true), preventing the dead
 //!   preference from causing an infinite setLogpersistOff() -> SystemPropPoker -> refresh loop.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use anyhow::{Context, Result, bail};
 
 use super::dex::{
-    DalvikEmitter, DexTables, OP_AGET_BOOLEAN, OP_CONST_4, OP_CONST_16, OP_CONST_31I,
-    OP_CONST_HIGH16, OP_CONST_STRING, OP_CONST_STRING_JUMBO, OP_GOTO, OP_IF_EQ, OP_IF_EQZ,
-    OP_IF_NE, OP_IGET, OP_IGET_BOOLEAN, OP_INVOKE_DIRECT, OP_INVOKE_DIRECT_RANGE,
-    OP_INVOKE_STATIC_4, OP_INVOKE_VIRTUAL, OP_INVOKE_VIRTUAL_1, OP_INVOKE_VIRTUAL_RANGE, OP_IPUT,
-    OP_IPUT_BOOLEAN, OP_MOVE, OP_MOVE_FROM16, OP_MOVE_OBJECT_FROM16, OP_MOVE_RESULT,
-    OP_MOVE_RESULT_OBJECT, OP_NEW_INSTANCE, OP_NOP, OP_RETURN, OP_RETURN_VOID, OP_SGET_BOOLEAN,
-    OP_SGET_OBJECT, collect_insn_offsets, dalvik_fmt_reg_op, dalvik_fmt_two_reg_op, dalvik_fmt11n,
-    dalvik_fmt12x, dalvik_fmt35c_args4, matches_code_units, nop_code_units, read_code_header,
-    read_code_s16, read_code_unit, read_method_insns, read_u16, read_u32, resolve_branch_target,
-    write_code_unit, write_code_units, write_code_units_and_nop, write_u32,
+    DalvikEmitter, DexTables, OP_CONST_4, OP_CONST_16, OP_CONST_31I, OP_CONST_HIGH16,
+    OP_CONST_STRING, OP_CONST_STRING_JUMBO, OP_IF_EQ, OP_IF_EQZ, OP_IF_NE, OP_INVOKE_DIRECT,
+    OP_INVOKE_DIRECT_RANGE, OP_IPUT_BOOLEAN, OP_MOVE, OP_MOVE_FROM16, OP_MOVE_OBJECT_FROM16,
+    OP_MOVE_RESULT, OP_MOVE_RESULT_OBJECT, OP_NEW_INSTANCE, OP_NOP, OP_RETURN, OP_SGET_BOOLEAN,
+    OP_SGET_OBJECT, collect_insn_offsets, dalvik_fmt_reg_op, dalvik_fmt11n, matches_code_units,
+    read_code_header, read_code_unit, read_method_insns, read_u16, read_u32, write_code_unit,
+    write_code_units, write_code_units_and_nop, write_u32,
 };
 use super::stored_zip::patch_stored_dex_entries;
 
-/// Android Surface.ROTATION_90 (90 degrees clockwise from the native portrait panel).
-pub const SURFACE_ROTATION_90: u16 = 1;
-
 // Target and referenced Android framework class descriptors.
-const DISPLAY_ROTATION_CLS: &str = "Lcom/android/server/wm/DisplayRotation;";
 const USB_ALSA_MANAGER_CLS: &str = "Lcom/android/server/usb/UsbAlsaManager;";
 const USB_ALSA_DENY_ENTRY_CLS: &str = "Lcom/android/server/usb/UsbAlsaManager$DenyListEntry;";
-const SETTINGS_SYSTEM_CLASS: &str = "Landroid/provider/Settings$System;";
 const LAUNCHER3_MODEL_CALLBACKS_CLS: &str = "Lcom/android/launcher3/ModelCallbacks;";
 const LAUNCHER3_BG_DATA_MODEL_CLS: &str = "Lcom/android/launcher3/model/BgDataModel;";
 const LAUNCHER3_LOADER_TASK_CLS: &str = "Lcom/android/launcher3/model/LoaderTask;";
@@ -72,505 +59,8 @@ const DEX_CODE_TRIES_SIZE_OFFSET: usize = 6;
 pub const DEX_CODE_DEBUG_INFO_OFF_OFFSET: usize = 8;
 // Dalvik invoke-direct (format 35c) with four args: {this, vendorId, productId, flags}.
 pub const OP_INVOKE_DIRECT_4: u16 = OP_INVOKE_DIRECT | (4 << 12);
-// 4-bit two's-complement encoding of UserHandle.USER_CURRENT (-2).
-const CONST4_USER_CURRENT_NIBBLE: u16 = 0xE;
 
-// Layout bounds for DisplayRotation method anchors.
-const ROT_FOR_ORIENT_PROLOGUE_UNITS: usize = 6;
-const ROT_FOR_ORIENT_MIN_UNITS: usize = 16;
-const ROT_FOR_ORIENT_SCAN_CAP: usize = 24;
-const UPDATE_SETTINGS_MIN_UNITS: usize = 0x5A;
-const UPDATE_SETTINGS_BLOCK_UNITS: usize = 34;
-const UPDATE_SETTINGS_TAIL_UNITS: usize = 5;
-const UPDATE_SETTINGS_LISTENER_SKIP: u16 = 5;
-const UPDATE_SETTINGS_THIS_REG: u16 = 9;
-const SET_USER_ROT_MIN_UNITS: usize = 32;
-const SET_USER_ROT_WINDOW_UNITS: usize = 27;
-const SET_USER_ROT_BRANCH_START: usize = 11;
-const SET_USER_ROT_BRANCH_END: usize = 15;
-
-const SERVICES_TARGET_CLASSES: &[&str] = &[DISPLAY_ROTATION_CLS, USB_ALSA_MANAGER_CLS];
-
-fn matches_patched_rotation_guard(
-    dex: &[u8],
-    insns_offset: usize,
-    insns_size: usize,
-    unit_index: usize,
-    is_default_field_id: u16,
-    const_return_word: u16,
-) -> Result<bool> {
-    if unit_index + 5 >= insns_size {
-        return Ok(false);
-    }
-    Ok(read_code_unit(dex, insns_offset, unit_index)?
-        == dalvik_fmt_two_reg_op(OP_IGET_BOOLEAN, 3, 0)
-        && read_code_unit(dex, insns_offset, unit_index + 1)? == is_default_field_id
-        && read_code_unit(dex, insns_offset, unit_index + 2)? == dalvik_fmt_reg_op(OP_IF_EQZ, 3)
-        && read_code_unit(dex, insns_offset, unit_index + 4)? == const_return_word
-        && read_code_unit(dex, insns_offset, unit_index + 5)? == OP_RETURN)
-}
-
-/// Replaces the leading ProtoLog check in DisplayRotation.rotationForOrientation with an early
-/// return of SURFACE_ROTATION_90 when this.isDefaultDisplay is true.
-fn patch_display_rotation_for_orientation(
-    dex: &mut [u8],
-    code_offset: usize,
-    is_default_field_id: u16,
-    is_fixed_method_ids: &HashSet<u16>,
-) -> Result<()> {
-    let (insns_size, insns_offset) = read_method_insns(dex, code_offset)?;
-    if insns_size < ROT_FOR_ORIENT_MIN_UNITS {
-        bail!("Unexpected DisplayRotation.rotationForOrientation size: {insns_size}");
-    }
-    // Prologue copies (this, orientation, lastRotation) into v0, v1, and v2.
-    if read_code_unit(dex, insns_offset, 0)? != dalvik_fmt_reg_op(OP_MOVE_OBJECT_FROM16, 0)
-        || read_code_unit(dex, insns_offset, 2)? != dalvik_fmt_reg_op(OP_MOVE_FROM16, 1)
-        || read_code_unit(dex, insns_offset, 4)? != dalvik_fmt_reg_op(OP_MOVE_FROM16, 2)
-    {
-        bail!("Unexpected prologue in DisplayRotation.rotationForOrientation");
-    }
-
-    let const_return_word = dalvik_fmt11n(OP_CONST_4, 0, SURFACE_ROTATION_90);
-    let mut preserved_const4 = Vec::new();
-    let mut fixed_call_unit = None;
-    let mut already_patched = false;
-    let mut unit_index = ROT_FOR_ORIENT_PROLOGUE_UNITS;
-    let scan_limit = insns_size.saturating_sub(3).min(ROT_FOR_ORIENT_SCAN_CAP);
-
-    while unit_index < scan_limit {
-        let word = read_code_unit(dex, insns_offset, unit_index)?;
-        let opcode = word & 0xFF;
-        if opcode == OP_CONST_4 {
-            let dest_reg = (word >> 8) & 0x0F;
-            if dest_reg == 0 || dest_reg == 3 {
-                bail!("Unexpected const/4 v{dest_reg} in DisplayRotation.rotationForOrientation");
-            }
-            // Retain constants initialized ahead of the ProtoLog guard in case later code reads them.
-            preserved_const4.push(word);
-            unit_index += 1;
-            continue;
-        }
-        if matches_patched_rotation_guard(
-            dex,
-            insns_offset,
-            insns_size,
-            unit_index,
-            is_default_field_id,
-            const_return_word,
-        )? {
-            let rel = isize::from(read_code_s16(dex, insns_offset, unit_index + 3)?);
-            fixed_call_unit = resolve_branch_target(unit_index + 2, rel);
-            already_patched = true;
-            break;
-        }
-        if matches!(opcode, OP_SGET_OBJECT | OP_SGET_BOOLEAN | OP_AGET_BOOLEAN) {
-            unit_index += 2;
-            continue;
-        }
-        if opcode == OP_IF_EQZ {
-            let rel = isize::from(read_code_s16(dex, insns_offset, unit_index + 1)?);
-            fixed_call_unit = resolve_branch_target(unit_index, rel);
-            break;
-        }
-        bail!("Unexpected opcode 0x{opcode:02x} in DisplayRotation.rotationForOrientation");
-    }
-
-    let fixed_call_unit = fixed_call_unit.context(
-        "Failed locating isFixedToUserRotation target in DisplayRotation.rotationForOrientation",
-    )?;
-    if fixed_call_unit + 3 > insns_size {
-        bail!("Out-of-bounds isFixedToUserRotation target in rotationForOrientation");
-    }
-    let target_opcode = read_code_unit(dex, insns_offset, fixed_call_unit)? & 0xFF;
-    let target_method_id = read_code_unit(dex, insns_offset, fixed_call_unit + 1)?;
-    if !matches!(target_opcode, OP_INVOKE_VIRTUAL | OP_INVOKE_VIRTUAL_RANGE)
-        || !is_fixed_method_ids.contains(&target_method_id)
-    {
-        bail!("Target after ProtoLog check is not isFixedToUserRotation");
-    }
-    if already_patched {
-        return Ok(());
-    }
-
-    let branch_unit = ROT_FOR_ORIENT_PROLOGUE_UNITS + preserved_const4.len() + 2;
-    let branch_delta = i16::try_from((fixed_call_unit as isize) - (branch_unit as isize))
-        .context("isFixedToUserRotation branch delta overflow")?;
-    let mut patch_units = preserved_const4;
-    // Emit: if (this.isDefaultDisplay) return SURFACE_ROTATION_90;
-    patch_units.extend_from_slice(&[
-        // iget-boolean v3, v0, DisplayRotation.isDefaultDisplay (v0 = this)
-        dalvik_fmt_two_reg_op(OP_IGET_BOOLEAN, 3, 0),
-        is_default_field_id,
-        // if-eqz v3, fixed_call_unit (keep stock behavior for secondary displays)
-        dalvik_fmt_reg_op(OP_IF_EQZ, 3),
-        branch_delta as u16,
-        // const/4 v0, SURFACE_ROTATION_90
-        const_return_word,
-        // return v0
-        OP_RETURN,
-    ]);
-    if ROT_FOR_ORIENT_PROLOGUE_UNITS + patch_units.len() > fixed_call_unit {
-        bail!("Insufficient ProtoLog slack in DisplayRotation.rotationForOrientation");
-    }
-    write_code_units_and_nop(
-        dex,
-        insns_offset,
-        ROT_FOR_ORIENT_PROLOGUE_UNITS,
-        &patch_units,
-        fixed_call_unit,
-    )
-}
-
-fn build_update_settings_replacement(
-    user_rot_field_id: u16,
-    user_rot_mode_field_id: u16,
-) -> Vec<u16> {
-    // Preamble holds v4 = 1 (ROTATION_90 / USER_ROTATION_LOCKED / true), v5 = 0 (false), v9 = this.
-    // Maintains v6 (shouldUpdateRotation) and v2 (shouldUpdateRotationListener); v7/v8 are dead.
-    let mut units = vec![
-        // +00: move v6, v5 (shouldUpdateRotation = false)
-        dalvik_fmt12x(OP_MOVE, 6, 5),
-        // +01: iget v7, v9, DisplayRotation.mUserRotation
-        dalvik_fmt_two_reg_op(OP_IGET, 7, UPDATE_SETTINGS_THIS_REG),
-        user_rot_field_id,
-        // +03: if-eq v7, v4, +5 (jump to +08 when already ROTATION_90)
-        dalvik_fmt_two_reg_op(OP_IF_EQ, 7, 4),
-        5,
-        // +05: iput v4, v9, DisplayRotation.mUserRotation (this.mUserRotation = 1)
-        dalvik_fmt_two_reg_op(OP_IPUT, 4, UPDATE_SETTINGS_THIS_REG),
-        user_rot_field_id,
-        // +07: move v6, v4 (shouldUpdateRotation = true)
-        dalvik_fmt12x(OP_MOVE, 6, 4),
-        // +08: iget v7, v9, DisplayRotation.mUserRotationMode
-        dalvik_fmt_two_reg_op(OP_IGET, 7, UPDATE_SETTINGS_THIS_REG),
-        user_rot_mode_field_id,
-        // +10: if-eq v7, v4, +6 (jump to +16 when already USER_ROTATION_LOCKED)
-        dalvik_fmt_two_reg_op(OP_IF_EQ, 7, 4),
-        6,
-        // +12: iput v4, v9, DisplayRotation.mUserRotationMode (this.mUserRotationMode = 1)
-        dalvik_fmt_two_reg_op(OP_IPUT, 4, UPDATE_SETTINGS_THIS_REG),
-        user_rot_mode_field_id,
-        // +14: move v2, v4 (shouldUpdateRotationListener = true)
-        dalvik_fmt12x(OP_MOVE, 2, 4),
-        // +15: move v6, v4 (shouldUpdateRotation = true)
-        dalvik_fmt12x(OP_MOVE, 6, 4),
-    ];
-    units.resize(UPDATE_SETTINGS_BLOCK_UNITS, OP_NOP);
-    units
-}
-
-fn matches_update_listener_tail(
-    dex: &[u8],
-    insns_offset: usize,
-    tail_unit: usize,
-    update_listener_method_ids: &HashSet<u16>,
-) -> Result<bool> {
-    // if-eqz v2, +5; invoke-virtual {v9}, this.updateOrientationListenerLw()
-    Ok(
-        read_code_unit(dex, insns_offset, tail_unit)? == dalvik_fmt_reg_op(OP_IF_EQZ, 2)
-            && read_code_unit(dex, insns_offset, tail_unit + 1)? == UPDATE_SETTINGS_LISTENER_SKIP
-            && read_code_unit(dex, insns_offset, tail_unit + 2)? == OP_INVOKE_VIRTUAL_1
-            && update_listener_method_ids.contains(&read_code_unit(
-                dex,
-                insns_offset,
-                tail_unit + 3,
-            )?)
-            && read_code_unit(dex, insns_offset, tail_unit + 4)? == UPDATE_SETTINGS_THIS_REG,
-    )
-}
-
-fn matches_update_settings_source(
-    dex: &[u8],
-    insns_offset: usize,
-    candidate: usize,
-    user_rot_string_id: u16,
-    accel_rot_string_id: u16,
-    get_int_method_ids: &HashSet<u16>,
-) -> Result<bool> {
-    // getIntForUser(v0=resolver, v6="user_rotation", v5=0, v3=-2) at +00 and
-    // getIntForUser(v0=resolver, v7="accelerometer_rotation", ...) at +15.
-    Ok(
-        read_code_unit(dex, insns_offset, candidate)? == dalvik_fmt_reg_op(OP_CONST_STRING, 6)
-            && read_code_unit(dex, insns_offset, candidate + 1)? == user_rot_string_id
-            && read_code_unit(dex, insns_offset, candidate + 2)? == OP_INVOKE_STATIC_4
-            && get_int_method_ids.contains(&read_code_unit(dex, insns_offset, candidate + 3)?)
-            && read_code_unit(dex, insns_offset, candidate + 4)? == dalvik_fmt35c_args4(0, 6, 5, 3)
-            && read_code_unit(dex, insns_offset, candidate + 15)?
-                == dalvik_fmt_reg_op(OP_CONST_STRING, 7)
-            && read_code_unit(dex, insns_offset, candidate + 16)? == accel_rot_string_id
-            && read_code_unit(dex, insns_offset, candidate + 17)? == OP_INVOKE_STATIC_4
-            && get_int_method_ids.contains(&read_code_unit(dex, insns_offset, candidate + 18)?),
-    )
-}
-
-struct DisplayRotationSymbols {
-    is_default_field_id: u16,
-    user_rot_field_id: u16,
-    user_rot_mode_field_id: u16,
-    is_fixed_method_ids: HashSet<u16>,
-    use_default_method_ids: HashSet<u16>,
-    update_listener_method_ids: HashSet<u16>,
-    get_int_method_ids: HashSet<u16>,
-    put_int_method_ids: HashSet<u16>,
-    user_rot_string_id: u16,
-    accel_rot_string_id: u16,
-}
-
-/// Replaces the Settings.System reads of user_rotation and accelerometer_rotation in
-/// DisplayRotation.updateSettings so mUserRotation stays ROTATION_90 and mUserRotationMode stays
-/// USER_ROTATION_LOCKED, preventing settings changes from re-enabling the orientation listener.
-fn patch_display_rotation_update_settings(
-    dex: &mut [u8],
-    code_offset: usize,
-    symbols: &DisplayRotationSymbols,
-) -> Result<()> {
-    let (insns_size, insns_offset) = read_method_insns(dex, code_offset)?;
-    if insns_size < UPDATE_SETTINGS_MIN_UNITS {
-        bail!("Unexpected DisplayRotation.updateSettings size: {insns_size}");
-    }
-    let replacement = build_update_settings_replacement(
-        symbols.user_rot_field_id,
-        symbols.user_rot_mode_field_id,
-    );
-    let search_end =
-        insns_size.saturating_sub(UPDATE_SETTINGS_BLOCK_UNITS + UPDATE_SETTINGS_TAIL_UNITS) + 1;
-    let mut block_start = None;
-    for candidate in 0..search_end {
-        let tail_unit = candidate + UPDATE_SETTINGS_BLOCK_UNITS;
-        if !matches_update_listener_tail(
-            dex,
-            insns_offset,
-            tail_unit,
-            &symbols.update_listener_method_ids,
-        )? {
-            continue;
-        }
-        if matches_code_units(dex, insns_offset, candidate, &replacement)? {
-            return Ok(());
-        }
-        if matches_update_settings_source(
-            dex,
-            insns_offset,
-            candidate,
-            symbols.user_rot_string_id,
-            symbols.accel_rot_string_id,
-            &symbols.get_int_method_ids,
-        )? {
-            block_start = Some(candidate);
-            break;
-        }
-    }
-    let block_start = block_start.context(
-        "Failed locating user_rotation/accelerometer_rotation block in DisplayRotation.updateSettings",
-    )?;
-
-    let const_one_v4 = dalvik_fmt11n(OP_CONST_4, 4, 1);
-    let const_zero_v5 = dalvik_fmt11n(OP_CONST_4, 5, 0);
-    let mut has_one = false;
-    let mut has_zero = false;
-    for unit_index in 0..block_start {
-        let word = read_code_unit(dex, insns_offset, unit_index)?;
-        has_one |= word == const_one_v4;
-        has_zero |= word == const_zero_v5;
-    }
-    if !has_one || !has_zero {
-        bail!("Missing v4=1 / v5=0 setup in DisplayRotation.updateSettings");
-    }
-    if read_code_unit(dex, insns_offset, block_start + 6)?
-        != dalvik_fmt_two_reg_op(OP_IGET, 7, UPDATE_SETTINGS_THIS_REG)
-        || read_code_unit(dex, insns_offset, block_start + 7)? != symbols.user_rot_field_id
-        || read_code_unit(dex, insns_offset, block_start + 26)?
-            != dalvik_fmt_two_reg_op(OP_IGET, 8, UPDATE_SETTINGS_THIS_REG)
-        || read_code_unit(dex, insns_offset, block_start + 27)? != symbols.user_rot_mode_field_id
-    {
-        bail!("Unexpected field references inside DisplayRotation.updateSettings");
-    }
-    write_code_units(dex, insns_offset, block_start, &replacement)
-}
-
-/// Forces DisplayRotation.setUserRotation to always persist accelerometer_rotation = 0 and
-/// user_rotation = ROTATION_90 so callers cannot unlock rotation or save a portrait default.
-fn patch_display_rotation_set_user_rotation(
-    dex: &mut [u8],
-    code_offset: usize,
-    symbols: &DisplayRotationSymbols,
-) -> Result<()> {
-    let (insns_size, insns_offset) = read_method_insns(dex, code_offset)?;
-    if insns_size < SET_USER_ROT_MIN_UNITS {
-        bail!("Unexpected DisplayRotation.setUserRotation size: {insns_size}");
-    }
-    let invoke_units = 3;
-    let scan_end = insns_size.saturating_sub(invoke_units + SET_USER_ROT_WINDOW_UNITS - 1);
-    let branch_base = (0..scan_end)
-        .find(|&unit_index| {
-            read_code_unit(dex, insns_offset, unit_index)
-                .is_ok_and(|word| (word & 0xFF) == OP_INVOKE_VIRTUAL)
-                && read_code_unit(dex, insns_offset, unit_index + 1)
-                    .is_ok_and(|method_id| symbols.use_default_method_ids.contains(&method_id))
-        })
-        .map(|unit_index| unit_index + invoke_units)
-        .context("Failed locating useDefaultSettingsProvider in DisplayRotation.setUserRotation")?;
-    if branch_base + SET_USER_ROT_WINDOW_UNITS > insns_size {
-        bail!("Out-of-bounds branch in DisplayRotation.setUserRotation");
-    }
-
-    // +00: move-result vResult; +01: const/4 vZero, #0; +02: const/4 vOne, #1; +03: if-eqz vResult.
-    let move_res = read_code_unit(dex, insns_offset, branch_base)?;
-    let zero_word = read_code_unit(dex, insns_offset, branch_base + 1)?;
-    let one_word = read_code_unit(dex, insns_offset, branch_base + 2)?;
-    if (move_res & 0xFF) != OP_MOVE_RESULT
-        || (zero_word & 0xF0FF) != dalvik_fmt11n(OP_CONST_4, 0, 0)
-        || (one_word & 0xF0FF) != dalvik_fmt11n(OP_CONST_4, 0, SURFACE_ROTATION_90)
-    {
-        bail!("Unexpected setup after useDefaultSettingsProvider in setUserRotation");
-    }
-    let result_reg = (move_res >> 8) & 0xFF;
-    let zero_reg = (zero_word >> 8) & 0x0F;
-    let one_reg = (one_word >> 8) & 0x0F;
-    if read_code_unit(dex, insns_offset, branch_base + 3)?
-        != dalvik_fmt_reg_op(OP_IF_EQZ, result_reg)
-    {
-        bail!("Unexpected guard after useDefaultSettingsProvider in setUserRotation");
-    }
-
-    // +11..+15: if-ne vMode, vOne, +3; goto +2; move vZero, vOne.
-    let if_ne_word = read_code_unit(dex, insns_offset, branch_base + SET_USER_ROT_BRANCH_START)?;
-    let branch_nopped = matches_code_units(
-        dex,
-        insns_offset,
-        branch_base + SET_USER_ROT_BRANCH_START,
-        &[OP_NOP; SET_USER_ROT_BRANCH_END - SET_USER_ROT_BRANCH_START],
-    )?;
-    let branch_original = (if_ne_word & 0xFF) == OP_IF_NE
-        && ((if_ne_word >> 12) & 0x0F) == one_reg
-        && read_code_unit(dex, insns_offset, branch_base + 12)? == 3
-        && read_code_unit(dex, insns_offset, branch_base + 13)? == dalvik_fmt_reg_op(OP_GOTO, 2)
-        && read_code_unit(dex, insns_offset, branch_base + 14)?
-            == dalvik_fmt12x(OP_MOVE, zero_reg, one_reg);
-    if !branch_nopped && !branch_original {
-        bail!("Unexpected accelerometer_rotation branch in DisplayRotation.setUserRotation");
-    }
-
-    // +15..+26 persists accelerometer_rotation (vZero) and user_rotation (arg2 nibble).
-    let put_accel_args = read_code_unit(dex, insns_offset, branch_base + 20)?;
-    let put_user_args = read_code_unit(dex, insns_offset, branch_base + 25)?;
-    let valid_puts = (read_code_unit(dex, insns_offset, branch_base + 15)? & 0xFF)
-        == OP_CONST_STRING
-        && read_code_unit(dex, insns_offset, branch_base + 16)? == symbols.accel_rot_string_id
-        && (read_code_unit(dex, insns_offset, branch_base + 17)? & 0xF0FF)
-            == dalvik_fmt11n(OP_CONST_4, 0, CONST4_USER_CURRENT_NIBBLE)
-        && read_code_unit(dex, insns_offset, branch_base + 18)? == OP_INVOKE_STATIC_4
-        && symbols.put_int_method_ids.contains(&read_code_unit(
-            dex,
-            insns_offset,
-            branch_base + 19,
-        )?)
-        && ((put_accel_args >> 8) & 0x0F) == zero_reg
-        && (read_code_unit(dex, insns_offset, branch_base + 21)? & 0xFF) == OP_CONST_STRING
-        && read_code_unit(dex, insns_offset, branch_base + 22)? == symbols.user_rot_string_id
-        && read_code_unit(dex, insns_offset, branch_base + 23)? == OP_INVOKE_STATIC_4
-        && symbols.put_int_method_ids.contains(&read_code_unit(
-            dex,
-            insns_offset,
-            branch_base + 24,
-        )?)
-        && read_code_unit(dex, insns_offset, branch_base + 26)? == OP_RETURN_VOID;
-    if !valid_puts {
-        bail!("Unexpected Settings.System.putIntForUser sequence in setUserRotation");
-    }
-    if branch_nopped && ((put_user_args >> 8) & 0x0F) == one_reg {
-        return Ok(());
-    }
-
-    // Keep vZero equal to 0 (accelerometer rotation disabled) and force user_rotation arg2 to vOne.
-    nop_code_units(
-        dex,
-        insns_offset,
-        branch_base + SET_USER_ROT_BRANCH_START,
-        branch_base + SET_USER_ROT_BRANCH_END,
-    )?;
-    let patched_user_args = (put_user_args & 0xF0FF) | (one_reg << 8);
-    write_code_unit(dex, insns_offset, branch_base + 25, patched_user_args)
-}
-
-fn patch_display_rotation_dex(dex: &mut [u8], tables: &DexTables) -> Result<bool> {
-    let Some(methods) = tables.class_methods.get(DISPLAY_ROTATION_CLS) else {
-        return Ok(false);
-    };
-    let symbols = DisplayRotationSymbols {
-        is_default_field_id: tables.require_field_id(
-            dex,
-            DISPLAY_ROTATION_CLS,
-            "isDefaultDisplay",
-            "Z",
-        )?,
-        user_rot_field_id: tables.require_field_id(
-            dex,
-            DISPLAY_ROTATION_CLS,
-            "mUserRotation",
-            "I",
-        )?,
-        user_rot_mode_field_id: tables.require_field_id(
-            dex,
-            DISPLAY_ROTATION_CLS,
-            "mUserRotationMode",
-            "I",
-        )?,
-        is_fixed_method_ids: tables.method_id_set(DISPLAY_ROTATION_CLS, "isFixedToUserRotation"),
-        use_default_method_ids: tables
-            .method_id_set(DISPLAY_ROTATION_CLS, "useDefaultSettingsProvider"),
-        update_listener_method_ids: tables
-            .method_id_set(DISPLAY_ROTATION_CLS, "updateOrientationListenerLw"),
-        get_int_method_ids: tables.method_id_set(SETTINGS_SYSTEM_CLASS, "getIntForUser"),
-        put_int_method_ids: tables.method_id_set(SETTINGS_SYSTEM_CLASS, "putIntForUser"),
-        user_rot_string_id: tables.require_string_id("user_rotation")?,
-        accel_rot_string_id: tables.require_string_id("accelerometer_rotation")?,
-    };
-    if symbols.is_fixed_method_ids.is_empty()
-        || symbols.use_default_method_ids.is_empty()
-        || symbols.update_listener_method_ids.is_empty()
-        || symbols.get_int_method_ids.is_empty()
-        || symbols.put_int_method_ids.is_empty()
-    {
-        bail!("Missing expected DisplayRotation helper method IDs");
-    }
-
-    let mut by_name = HashMap::new();
-    for entry in methods {
-        let wanted = matches!(
-            entry.name.as_str(),
-            "rotationForOrientation" | "updateSettings" | "setUserRotation"
-        );
-        if !wanted || entry.code_offset == 0 {
-            continue;
-        }
-        if by_name
-            .insert(entry.name.as_str(), entry.code_offset)
-            .is_some()
-        {
-            bail!("Unexpected overloaded DisplayRotation.{}", entry.name);
-        }
-    }
-    let rot_off = *by_name
-        .get("rotationForOrientation")
-        .context("Missing DisplayRotation.rotationForOrientation")?;
-    let update_off = *by_name
-        .get("updateSettings")
-        .context("Missing DisplayRotation.updateSettings")?;
-    let set_off = *by_name
-        .get("setUserRotation")
-        .context("Missing DisplayRotation.setUserRotation")?;
-
-    patch_display_rotation_for_orientation(
-        dex,
-        rot_off,
-        symbols.is_default_field_id,
-        &symbols.is_fixed_method_ids,
-    )?;
-    patch_display_rotation_update_settings(dex, update_off, &symbols)?;
-    patch_display_rotation_set_user_rotation(dex, set_off, &symbols)?;
-    Ok(true)
-}
+const SERVICES_TARGET_CLASSES: &[&str] = &[USB_ALSA_MANAGER_CLS];
 
 /// Returns true when a Dalvik instruction word overwrites dest_reg for common constant, move,
 /// allocation, and static-load opcodes so backward scans do not read a stale register value.
@@ -887,16 +377,12 @@ pub fn patch_services_jar_for_qmaster(orig_jar: &[u8]) -> Result<Vec<u8>> {
 
 fn patch_services_jar_inner(orig_jar: &[u8], allow_dualsense_output: bool) -> Result<Vec<u8>> {
     let mut jar_bytes = orig_jar.to_vec();
-    let mut found_display_rotation = false;
     let mut found_usb_alsa = false;
 
     patch_stored_dex_entries(
         &mut jar_bytes,
         SERVICES_TARGET_CLASSES,
         |dex_buf, tables| {
-            if tables.class_methods.contains_key(DISPLAY_ROTATION_CLS) {
-                found_display_rotation |= patch_display_rotation_dex(dex_buf, tables)?;
-            }
             if tables.class_methods.contains_key(USB_ALSA_MANAGER_CLS) {
                 found_usb_alsa |=
                     patch_usb_alsa_pslink_denylist_dex(dex_buf, tables, allow_dualsense_output)?;
@@ -905,14 +391,10 @@ fn patch_services_jar_inner(orig_jar: &[u8], allow_dualsense_output: bool) -> Re
         },
     )?;
 
-    let required = [
-        (found_display_rotation, DISPLAY_ROTATION_CLS),
-        (found_usb_alsa, "UsbAlsaManager.isDeviceDenylisted"),
-    ];
-    for (found, label) in required {
-        if !found {
-            bail!("Failed locating {label} in services.jar stored classes*.dex");
-        }
+    if !found_usb_alsa {
+        bail!(
+            "Failed locating UsbAlsaManager.isDeviceDenylisted in services.jar stored classes*.dex"
+        );
     }
     Ok(jar_bytes)
 }

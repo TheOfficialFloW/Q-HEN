@@ -21,13 +21,14 @@ use qhen_validate::checks::{
     eval_key_mute_roundtrip, eval_lightbar_roundtrip, eval_ota_readiness,
     eval_pal_wired_low_latency, eval_platform_app_domains, eval_power_profile,
     eval_pslink_alsa_state, eval_psw_firmware_bundle, eval_qhen_app_state, eval_qhen_dualsense_kv,
-    eval_qhen_sysfs_validation, eval_qs_tile_preferences_routing, eval_rapid_standby_race,
-    eval_restricted_sysfs_modes, eval_runtime_health_logs, eval_runtime_tuning,
-    eval_sepolicy_counts, eval_sepolicy_live_labels, eval_snd_usb_audio_unblocked,
-    eval_stale_oat_absent, eval_standby_probe, eval_systemui_overlay, eval_thermal_hal_status,
-    eval_thermal_zones, eval_unavailable_features, eval_unroot_guard, eval_unused_services,
-    eval_vboot_and_blocked_pids, eval_vintf_and_app_masks, eval_vintf_servicemanager_and_hidl,
-    eval_wifi_rro_and_cfg, has_evdev_ff_rumble, parse_rgb_triplet, run_all,
+    eval_qhen_sysfs_validation, eval_qmaster_recreate_lifecycle, eval_qs_tile_preferences_routing,
+    eval_rapid_standby_race, eval_restricted_sysfs_modes, eval_runtime_health_logs,
+    eval_runtime_tuning, eval_sepolicy_counts, eval_sepolicy_live_labels,
+    eval_snd_usb_audio_unblocked, eval_stale_oat_absent, eval_standby_probe, eval_systemui_overlay,
+    eval_thermal_hal_status, eval_thermal_zones, eval_unavailable_features, eval_unroot_guard,
+    eval_unused_services, eval_vboot_and_blocked_pids, eval_vintf_and_app_masks,
+    eval_vintf_servicemanager_and_hidl, eval_wifi_rro_and_cfg, has_evdev_ff_rumble,
+    parse_rgb_triplet, run_all,
 };
 use qhen_validate::cli::Cli;
 use qhen_validate::platform::bengal::checks::{
@@ -1232,4 +1233,26 @@ fn mock_full_validation_wired_and_unplugged_pass() {
     );
     assert_eq!(validator.passed + validator.failed + validator.warned, 0);
     assert_eq!(events.unroot_calls.get(), 0);
+}
+
+#[test]
+fn qmaster_recreate_lifecycle_evaluator_checks_same_process_and_zero_crashes() {
+    let (ok, msg) = eval_qmaster_recreate_lifecycle("4088", "4088", "1", 0, 0);
+    assert!(ok, "{msg}");
+    assert!(msg.contains("same_process: true"));
+
+    for (before, after, fg, crashes, suite_crashes) in [
+        ("none", "4088", "1", 0, 0),
+        ("4088", "5120", "1", 0, 0),
+        ("4088", "4088", "0", 0, 0),
+        ("4088", "4088", "1", 1, 0),
+        ("4088", "4088", "1", 0, 1),
+    ] {
+        let (bad_ok, _) =
+            eval_qmaster_recreate_lifecycle(before, after, fg, crashes, suite_crashes);
+        assert!(
+            !bad_ok,
+            "expected failure for {before}->{after} fg={fg} crashes={crashes}/{suite_crashes}"
+        );
+    }
 }

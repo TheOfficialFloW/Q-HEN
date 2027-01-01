@@ -1,18 +1,16 @@
 //! In-place DEX/ARSC patchers for GSI `services.jar`, `SettingsProvider.apk`, and `Launcher3QuickStep.apk`.
 
 use anyhow::{Context, Result, bail};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::dex::{
-    DALVIK_OP_AGET_BOOLEAN, DALVIK_OP_GOTO, DALVIK_OP_GOTO_32, DALVIK_OP_IF_EQ, DALVIK_OP_IF_GE,
-    DALVIK_OP_IF_LT, DALVIK_OP_INVOKE_DIRECT, DALVIK_OP_INVOKE_DIRECT_RANGE,
-    DALVIK_OP_INVOKE_INTERFACE_1, DALVIK_OP_INVOKE_STATIC, DALVIK_OP_INVOKE_STATIC_4,
-    DALVIK_OP_INVOKE_VIRTUAL_2, DALVIK_OP_MOVE, DALVIK_OP_MOVE_FROM16, DALVIK_OP_MOVE_OBJ_FROM16,
-    DALVIK_OP_RETURN_WIDE, DALVIK_OP_SGET_BOOLEAN, DALVIK_OP_SPARSE_SWITCH, DALVIK_OP_THROW,
-    DalvikEmitter, DexLookup, DexTables, collect_dalvik_insn_offsets, nop_dalvik_units,
-    nop_invoke3_in_range, read_code_header, read_i32_unit, read_s16_unit, read_u16,
-    read_u16_unit, write_i32_unit, write_u16, write_u16_unit, write_u16_units,
-    write_u16_units_and_nop, write_u32,
+    DALVIK_OP_GOTO, DALVIK_OP_GOTO_32, DALVIK_OP_IF_EQ, DALVIK_OP_IF_GE, DALVIK_OP_IF_LT,
+    DALVIK_OP_INVOKE_DIRECT, DALVIK_OP_INVOKE_DIRECT_RANGE, DALVIK_OP_INVOKE_INTERFACE_1,
+    DALVIK_OP_INVOKE_STATIC, DALVIK_OP_INVOKE_VIRTUAL_2, DALVIK_OP_RETURN_WIDE,
+    DALVIK_OP_SPARSE_SWITCH, DALVIK_OP_THROW, DalvikEmitter, DexLookup, DexTables,
+    collect_dalvik_insn_offsets, nop_invoke3_in_range, read_code_header, read_i32_unit,
+    read_s16_unit, read_u16, read_u16_unit, write_i32_unit, write_u16, write_u16_unit,
+    write_u16_units, write_u16_units_and_nop, write_u32,
 };
 use super::zip_axml_arsc::{patch_stored_dex_entries, patch_stored_zip_entries, walk_arsc_entries};
 use super::{
@@ -20,16 +18,14 @@ use super::{
     DALVIK_OP_CONST_4, DALVIK_OP_CONST_16, DALVIK_OP_CONST_STRING, DALVIK_OP_GOTO_16,
     DALVIK_OP_IF_EQZ, DALVIK_OP_IF_NE, DALVIK_OP_IF_NEZ, DALVIK_OP_IGET, DALVIK_OP_IGET_BOOLEAN,
     DALVIK_OP_IGET_OBJECT, DALVIK_OP_INVOKE_INTERFACE_2, DALVIK_OP_INVOKE_VIRTUAL,
-    DALVIK_OP_INVOKE_VIRTUAL_1, DALVIK_OP_INVOKE_VIRTUAL_RANGE, DALVIK_OP_IPUT_BOOLEAN,
-    DALVIK_OP_IPUT_OBJECT, DALVIK_OP_MOVE_RESULT, DALVIK_OP_NOP, DALVIK_OP_PACKED_SWITCH,
-    DALVIK_OP_RETURN, DALVIK_OP_RETURN_OBJECT, DALVIK_OP_RETURN_VOID, DALVIK_OP_SGET_OBJECT,
-    DISPLAY_CONTENT_CLS, DISPLAY_POLICY_CLS, PHONE_WINDOW_MANAGER_CLS,
+    DALVIK_OP_INVOKE_VIRTUAL_RANGE, DALVIK_OP_IPUT_BOOLEAN, DALVIK_OP_IPUT_OBJECT,
+    DALVIK_OP_MOVE_RESULT, DALVIK_OP_PACKED_SWITCH, DALVIK_OP_RETURN, DALVIK_OP_RETURN_OBJECT,
+    DALVIK_OP_RETURN_VOID, DISPLAY_CONTENT_CLS, DISPLAY_POLICY_CLS, PHONE_WINDOW_MANAGER_CLS,
     PRIVATE_FLAG_TRUSTED_OVERLAY_HIGH16, WINDOW_MANAGER_FUNCS_CLS,
     WINDOW_MANAGER_LAYOUT_PARAMS_CLS, WINDOW_MANAGER_SERVICE_CLS, WINDOW_PROCESS_CONTROLLER_CLS,
     WINDOW_STATE_CLS, WM_SESSION_CLS, get_method_insns, some_or_false,
 };
 
-const DISPLAY_ROTATION_CLS: &str = "Lcom/android/server/wm/DisplayRotation;";
 const USB_ALSA_MANAGER_CLS: &str = "Lcom/android/server/usb/UsbAlsaManager;";
 const AUDIO_ROUTE_CALLBACK_CLS: &str =
     "Lcom/android/server/media/AudioManagerRouteController$AudioDeviceCallbackImpl;";
@@ -40,7 +36,6 @@ const KEYCODE_MUTE: i32 = 91;
 const PRIVATE_FLAGS_SYSTEM_EXT_PRIVILEGED: u32 = 0x0020_0008;
 const PRIVATE_FLAG_TASK_HIGH16: u16 = 0x8000;
 const PERSISTENT_MIN_ALLOWED_UID: u16 = 1028;
-const SURFACE_ROTATION_90: u16 = 1;
 const USB_SONY_VID: u16 = 0x054C;
 const USB_DUALSENSE_PID: u16 = 0x0CE6;
 const USB_DENYLIST_PID_DISABLED: u16 = 0xFFFF;
@@ -50,372 +45,12 @@ const LAUNCHER3_MODEL_CALLBACKS_CLS: &str = "Lcom/android/launcher3/ModelCallbac
 const LAUNCHER3_BG_DATA_MODEL_CLS: &str = "Lcom/android/launcher3/model/BgDataModel;";
 const LAUNCHER3_LOADER_TASK_CLS: &str = "Lcom/android/launcher3/model/LoaderTask;";
 
-fn patch_display_rotation_for_orientation(
-    dex: &mut [u8],
-    code_off: usize,
-    is_default_fid: u16,
-    is_fixed_mids: &HashSet<u16>,
-) -> Result<()> {
-    let (insns_size, insns_off) = get_method_insns(dex, code_off)?;
-    if insns_size < 16 {
-        bail!("Unexpected rotationForOrientation size: {insns_size}");
-    }
-    if read_u16_unit(dex, insns_off, 0)? != DALVIK_OP_MOVE_OBJ_FROM16
-        || read_u16_unit(dex, insns_off, 2)? != (DALVIK_OP_MOVE_FROM16 | 0x0100)
-        || read_u16_unit(dex, insns_off, 4)? != (DALVIK_OP_MOVE_FROM16 | 0x0200)
-    {
-        bail!("Unexpected prologue in DisplayRotation.rotationForOrientation");
-    }
-
-    let mut preserved_const4 = Vec::new();
-    let mut fixed_unit: Option<usize> = None;
-    let mut already_patched = false;
-    let mut unit_idx = 6usize;
-    let scan_limit = insns_size.saturating_sub(3).min(24);
-    let const_ret_val = DALVIK_OP_CONST_4 | (SURFACE_ROTATION_90 << 12);
-    while unit_idx < scan_limit {
-        let word = read_u16_unit(dex, insns_off, unit_idx)?;
-        let opcode = word & 0xFF;
-        if opcode == DALVIK_OP_CONST_4 {
-            let dest_reg = (word >> 8) & 0x0F;
-            if dest_reg == 0 || dest_reg == 3 {
-                bail!("Unexpected const/4 v{dest_reg} in rotationForOrientation");
-            }
-            preserved_const4.push(word);
-            unit_idx += 1;
-        } else if word == 0x0355
-            && unit_idx + 5 < insns_size
-            && read_u16_unit(dex, insns_off, unit_idx + 1)? == is_default_fid
-            && read_u16_unit(dex, insns_off, unit_idx + 2)? == 0x0338
-            && read_u16_unit(dex, insns_off, unit_idx + 4)? == const_ret_val
-            && read_u16_unit(dex, insns_off, unit_idx + 5)? == DALVIK_OP_RETURN
-        {
-            let target =
-                ((unit_idx + 2) as isize + read_s16_unit(dex, insns_off, unit_idx + 3)? as isize)
-                    as usize;
-            fixed_unit = Some(target);
-            already_patched = true;
-            break;
-        } else if opcode == DALVIK_OP_SGET_OBJECT
-            || opcode == DALVIK_OP_SGET_BOOLEAN
-            || opcode == DALVIK_OP_AGET_BOOLEAN
-        {
-            unit_idx += 2;
-        } else if opcode == DALVIK_OP_IF_EQZ {
-            let target =
-                (unit_idx as isize + read_s16_unit(dex, insns_off, unit_idx + 1)? as isize) as usize;
-            fixed_unit = Some(target);
-            break;
-        } else {
-            bail!("Unexpected opcode 0x{opcode:02x} in rotationForOrientation");
-        }
-    }
-
-    let fixed_unit =
-        fixed_unit.context("Failed locating isFixedToUserRotation target in rotationForOrientation")?;
-    if fixed_unit + 3 > insns_size {
-        bail!("Out-of-bounds isFixedToUserRotation target");
-    }
-    let target_op = read_u16_unit(dex, insns_off, fixed_unit)? & 0xFF;
-    let target_mid = read_u16_unit(dex, insns_off, fixed_unit + 1)?;
-    if (target_op != DALVIK_OP_INVOKE_VIRTUAL && target_op != DALVIK_OP_INVOKE_VIRTUAL_RANGE)
-        || !is_fixed_mids.contains(&target_mid)
-    {
-        bail!("Target after ProtoLog check is not isFixedToUserRotation");
-    }
-    if already_patched {
-        return Ok(());
-    }
-
-    let branch_unit = 6 + preserved_const4.len() + 2;
-    let mut patch_units = preserved_const4;
-    patch_units.extend_from_slice(&[
-        0x0355,
-        is_default_fid,
-        0x0338,
-        ((fixed_unit as isize - branch_unit as isize) as i16) as u16,
-        const_ret_val,
-        DALVIK_OP_RETURN,
-    ]);
-    if 6 + patch_units.len() > fixed_unit {
-        bail!("Insufficient ProtoLog slack in rotationForOrientation");
-    }
-    write_u16_units_and_nop(dex, insns_off, 6, &patch_units, fixed_unit)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn patch_display_rotation_update_settings(
-    dex: &mut [u8],
-    code_off: usize,
-    user_rot_sid: u16,
-    accel_rot_sid: u16,
-    get_int_mids: &HashSet<u16>,
-    user_rot_fid: u16,
-    user_rot_mode_fid: u16,
-    upd_listener_mids: &HashSet<u16>,
-) -> Result<()> {
-    let (insns_size, insns_off) = get_method_insns(dex, code_off)?;
-    if insns_size < 0x5A {
-        bail!("Unexpected updateSettings size: {insns_size}");
-    }
-
-    let mut repl_units = vec![
-        0x5601,
-        0x9752,
-        user_rot_fid,
-        0x4732,
-        0x0005,
-        0x9459,
-        user_rot_fid,
-        0x4601,
-        0x9752,
-        user_rot_mode_fid,
-        0x4732,
-        0x0006,
-        0x9459,
-        user_rot_mode_fid,
-        0x4201,
-        0x4601,
-    ];
-    repl_units.resize(34, DALVIK_OP_NOP);
-
-    let mut block_start: Option<usize> = None;
-    for cand in 0..insns_size.saturating_sub(38) {
-        let mut is_patched = true;
-        for (offset_idx, expected_unit) in repl_units.iter().enumerate() {
-            if read_u16_unit(dex, insns_off, cand + offset_idx)? != *expected_unit {
-                is_patched = false;
-                break;
-            }
-        }
-        if is_patched
-            && read_u16_unit(dex, insns_off, cand + 34)? == 0x0238
-            && read_u16_unit(dex, insns_off, cand + 35)? == 0x0005
-            && read_u16_unit(dex, insns_off, cand + 36)? == DALVIK_OP_INVOKE_VIRTUAL_1
-            && upd_listener_mids.contains(&read_u16_unit(dex, insns_off, cand + 37)?)
-            && read_u16_unit(dex, insns_off, cand + 38)? == 0x0009
-        {
-            return Ok(());
-        }
-
-        if read_u16_unit(dex, insns_off, cand)? == 0x061A
-            && read_u16_unit(dex, insns_off, cand + 1)? == user_rot_sid
-            && read_u16_unit(dex, insns_off, cand + 2)? == DALVIK_OP_INVOKE_STATIC_4
-            && get_int_mids.contains(&read_u16_unit(dex, insns_off, cand + 3)?)
-            && read_u16_unit(dex, insns_off, cand + 4)? == 0x3560
-            && read_u16_unit(dex, insns_off, cand + 15)? == 0x071A
-            && read_u16_unit(dex, insns_off, cand + 16)? == accel_rot_sid
-            && read_u16_unit(dex, insns_off, cand + 17)? == DALVIK_OP_INVOKE_STATIC_4
-            && get_int_mids.contains(&read_u16_unit(dex, insns_off, cand + 18)?)
-            && read_u16_unit(dex, insns_off, cand + 34)? == 0x0238
-            && read_u16_unit(dex, insns_off, cand + 35)? == 0x0005
-            && read_u16_unit(dex, insns_off, cand + 36)? == DALVIK_OP_INVOKE_VIRTUAL_1
-            && upd_listener_mids.contains(&read_u16_unit(dex, insns_off, cand + 37)?)
-            && read_u16_unit(dex, insns_off, cand + 38)? == 0x0009
-        {
-            block_start = Some(cand);
-            break;
-        }
-    }
-    let block_start =
-        block_start.context("Failed locating user_rotation/accelerometer_rotation block in updateSettings")?;
-
-    let const_one_v4 = DALVIK_OP_CONST_4 | 0x1400;
-    let const_zero_v5 = DALVIK_OP_CONST_4 | 0x0500;
-    let mut has_one = false;
-    let mut has_zero = false;
-    for idx in 0..block_start {
-        let word = read_u16_unit(dex, insns_off, idx)?;
-        if word == const_one_v4 {
-            has_one = true;
-        } else if word == const_zero_v5 {
-            has_zero = true;
-        }
-    }
-    if !has_one || !has_zero {
-        bail!("Missing v4=1 / v5=0 setup in updateSettings");
-    }
-    if read_u16_unit(dex, insns_off, block_start + 6)? != 0x9752
-        || read_u16_unit(dex, insns_off, block_start + 7)? != user_rot_fid
-        || read_u16_unit(dex, insns_off, block_start + 26)? != 0x9852
-        || read_u16_unit(dex, insns_off, block_start + 27)? != user_rot_mode_fid
-    {
-        bail!("Unexpected field references inside DisplayRotation.updateSettings");
-    }
-
-    write_u16_units(dex, insns_off, block_start, &repl_units)
-}
-
-fn patch_display_rotation_set_user_rotation(
-    dex: &mut [u8],
-    code_off: usize,
-    accel_rot_sid: u16,
-    user_rot_sid: u16,
-    use_default_mids: &HashSet<u16>,
-    put_int_mids: &HashSet<u16>,
-) -> Result<()> {
-    let (insns_size, insns_off) = get_method_insns(dex, code_off)?;
-    if insns_size < 32 {
-        bail!("Unexpected setUserRotation size: {insns_size}");
-    }
-    let branch_base = (0..insns_size.saturating_sub(29))
-        .find(|&unit_idx| {
-            read_u16_unit(dex, insns_off, unit_idx)
-                .is_ok_and(|w| (w & 0xFF) == DALVIK_OP_INVOKE_VIRTUAL)
-                && read_u16_unit(dex, insns_off, unit_idx + 1)
-                    .is_ok_and(|mid| use_default_mids.contains(&mid))
-        })
-        .map(|unit_idx| unit_idx + 3)
-        .context("Failed locating useDefaultSettingsProvider in setUserRotation")?;
-    if branch_base + 27 > insns_size {
-        bail!("Out-of-bounds branch in setUserRotation");
-    }
-
-    let move_res = read_u16_unit(dex, insns_off, branch_base)?;
-    let zero_word = read_u16_unit(dex, insns_off, branch_base + 1)?;
-    let one_word = read_u16_unit(dex, insns_off, branch_base + 2)?;
-    if (move_res & 0xFF) != u16::from(DALVIK_OP_MOVE_RESULT)
-        || (zero_word & 0xF0FF) != DALVIK_OP_CONST_4
-        || (one_word & 0xF0FF) != (DALVIK_OP_CONST_4 | 0x1000)
-    {
-        bail!("Unexpected setup after useDefaultSettingsProvider");
-    }
-
-    let res_reg = (move_res >> 8) & 0xFF;
-    let zero_reg = (zero_word >> 8) & 0x0F;
-    let one_reg = (one_word >> 8) & 0x0F;
-    let if_eqz_word = read_u16_unit(dex, insns_off, branch_base + 3)?;
-    let if_ne_word = read_u16_unit(dex, insns_off, branch_base + 11)?;
-    let if_ne_off = read_u16_unit(dex, insns_off, branch_base + 12)?;
-    let goto_word = read_u16_unit(dex, insns_off, branch_base + 13)?;
-    let move_zero_one = read_u16_unit(dex, insns_off, branch_base + 14)?;
-    let expected_move = DALVIK_OP_MOVE | (one_reg << 12) | (zero_reg << 8);
-    let branch_nopped = if_ne_word == DALVIK_OP_NOP
-        && if_ne_off == DALVIK_OP_NOP
-        && goto_word == DALVIK_OP_NOP
-        && move_zero_one == DALVIK_OP_NOP;
-    if if_eqz_word != (DALVIK_OP_IF_EQZ | (res_reg << 8)) {
-        bail!("Unexpected accelerometer_rotation branch in setUserRotation");
-    }
-    if !branch_nopped
-        && ((if_ne_word & 0xFF) != DALVIK_OP_IF_NE
-            || ((if_ne_word >> 12) & 0x0F) != one_reg
-            || if_ne_off != 3
-            || goto_word != (DALVIK_OP_GOTO | 0x0200)
-            || move_zero_one != expected_move)
-    {
-        bail!("Unexpected accelerometer_rotation branch in setUserRotation");
-    }
-
-    let accel_str_op = read_u16_unit(dex, insns_off, branch_base + 15)?;
-    let accel_str_idx = read_u16_unit(dex, insns_off, branch_base + 16)?;
-    let uid_word = read_u16_unit(dex, insns_off, branch_base + 17)?;
-    let put_accel_op = read_u16_unit(dex, insns_off, branch_base + 18)?;
-    let put_accel_mid = read_u16_unit(dex, insns_off, branch_base + 19)?;
-    let put_accel_args = read_u16_unit(dex, insns_off, branch_base + 20)?;
-    let user_str_op = read_u16_unit(dex, insns_off, branch_base + 21)?;
-    let user_str_idx = read_u16_unit(dex, insns_off, branch_base + 22)?;
-    let put_user_op = read_u16_unit(dex, insns_off, branch_base + 23)?;
-    let put_user_mid = read_u16_unit(dex, insns_off, branch_base + 24)?;
-    let put_user_args = read_u16_unit(dex, insns_off, branch_base + 25)?;
-    let ret_word = read_u16_unit(dex, insns_off, branch_base + 26)?;
-    if (accel_str_op & 0xFF) != DALVIK_OP_CONST_STRING
-        || accel_str_idx != accel_rot_sid
-        || (uid_word & 0xF0FF) != (DALVIK_OP_CONST_4 | 0xE000)
-        || put_accel_op != DALVIK_OP_INVOKE_STATIC_4
-        || !put_int_mids.contains(&put_accel_mid)
-        || ((put_accel_args >> 8) & 0x0F) != zero_reg
-        || (user_str_op & 0xFF) != DALVIK_OP_CONST_STRING
-        || user_str_idx != user_rot_sid
-        || put_user_op != DALVIK_OP_INVOKE_STATIC_4
-        || !put_int_mids.contains(&put_user_mid)
-        || ret_word != DALVIK_OP_RETURN_VOID
-    {
-        bail!("Unexpected Settings.System.putIntForUser sequence in setUserRotation");
-    }
-    if branch_nopped && ((put_user_args >> 8) & 0x0F) == one_reg {
-        return Ok(());
-    }
-
-    nop_dalvik_units(dex, insns_off, branch_base + 11, branch_base + 15)?;
-    let patched_user_args = (put_user_args & 0xF0FF) | (one_reg << 8);
-    write_u16_unit(dex, insns_off, branch_base + 25, patched_user_args)
-}
-
-fn patch_display_rotation_dex(dex: &mut [u8], tables: &DexTables) -> Result<bool> {
-    let dr_methods = some_or_false!(tables.class_methods.get(DISPLAY_ROTATION_CLS));
-    let sym = DexLookup::new(dex, tables);
-    let is_default_fid = sym.req_field_named(DISPLAY_ROTATION_CLS, "isDefaultDisplay")?;
-    let user_rot_fid = sym.req_field_named(DISPLAY_ROTATION_CLS, "mUserRotation")?;
-    let user_rot_mode_fid = sym.req_field_named(DISPLAY_ROTATION_CLS, "mUserRotationMode")?;
-
-    let is_fixed_mids = tables.method_id_set(DISPLAY_ROTATION_CLS, "isFixedToUserRotation");
-    let use_default_mids = tables.method_id_set(DISPLAY_ROTATION_CLS, "useDefaultSettingsProvider");
-    let upd_listener_mids =
-        tables.method_id_set(DISPLAY_ROTATION_CLS, "updateOrientationListenerLw");
-    let get_int_mids = tables.method_id_set("Landroid/provider/Settings$System;", "getIntForUser");
-    let put_int_mids = tables.method_id_set("Landroid/provider/Settings$System;", "putIntForUser");
-    if is_fixed_mids.is_empty()
-        || use_default_mids.is_empty()
-        || upd_listener_mids.is_empty()
-        || get_int_mids.is_empty()
-        || put_int_mids.is_empty()
-    {
-        bail!("Missing expected DisplayRotation helper method IDs");
-    }
-
-    let user_rot_sid = tables.req_string("user_rotation")?;
-    let accel_rot_sid = tables.req_string("accelerometer_rotation")?;
-
-    let mut by_name: HashMap<&str, usize> = HashMap::new();
-    for entry in dr_methods {
-        if matches!(
-            entry.name.as_str(),
-            "rotationForOrientation" | "updateSettings" | "setUserRotation"
-        ) && entry.code_off != 0
-        {
-            if by_name.contains_key(entry.name.as_str()) {
-                bail!("Unexpected overloaded DisplayRotation.{}", entry.name);
-            }
-            by_name.insert(entry.name.as_str(), entry.code_off);
-        }
-    }
-    let rot_off = *by_name
-        .get("rotationForOrientation")
-        .context("Missing DisplayRotation.rotationForOrientation")?;
-    let upd_off = *by_name
-        .get("updateSettings")
-        .context("Missing DisplayRotation.updateSettings")?;
-    let set_off = *by_name
-        .get("setUserRotation")
-        .context("Missing DisplayRotation.setUserRotation")?;
-
-    patch_display_rotation_for_orientation(dex, rot_off, is_default_fid, &is_fixed_mids)?;
-    patch_display_rotation_update_settings(
-        dex,
-        upd_off,
-        user_rot_sid,
-        accel_rot_sid,
-        &get_int_mids,
-        user_rot_fid,
-        user_rot_mode_fid,
-        &upd_listener_mids,
-    )?;
-    patch_display_rotation_set_user_rotation(
-        dex,
-        set_off,
-        accel_rot_sid,
-        user_rot_sid,
-        &use_default_mids,
-        &put_int_mids,
-    )?;
-    Ok(true)
-}
-
 fn patch_usb_alsa_dualsense_denylist_dex(dex: &mut [u8], tables: &DexTables) -> Result<bool> {
     let alsa_methods = some_or_false!(tables.class_methods.get(USB_ALSA_MANAGER_CLS));
-    let deny_mids =
-        tables.method_id_set("Lcom/android/server/usb/UsbAlsaManager$DenyListEntry;", "<init>");
+    let deny_mids = tables.method_id_set(
+        "Lcom/android/server/usb/UsbAlsaManager$DenyListEntry;",
+        "<init>",
+    );
     if deny_mids.is_empty() {
         return Ok(false);
     }
@@ -440,12 +75,13 @@ fn patch_usb_alsa_dualsense_denylist_dex(dex: &mut [u8], tables: &DexTables) -> 
                 && read_u16(dex, pos + 2)? == USB_DUALSENSE_PID
             {
                 let scan_limit = end.min(pos + 20);
-                let has_deny_ctor = ((pos + 4)..=scan_limit.saturating_sub(4))
-                    .step_by(2)
-                    .any(|cur| {
-                        read_u16(dex, cur).is_ok_and(|w| (w & 0xFF) == DALVIK_OP_INVOKE_DIRECT)
-                            && read_u16(dex, cur + 2).is_ok_and(|mid| deny_mids.contains(&mid))
-                    });
+                let has_deny_ctor =
+                    ((pos + 4)..=scan_limit.saturating_sub(4))
+                        .step_by(2)
+                        .any(|cur| {
+                            read_u16(dex, cur).is_ok_and(|w| (w & 0xFF) == DALVIK_OP_INVOKE_DIRECT)
+                                && read_u16(dex, cur + 2).is_ok_and(|mid| deny_mids.contains(&mid))
+                        });
                 if has_deny_ctor {
                     write_u16(dex, pos + 2, USB_DENYLIST_PID_DISABLED)?;
                     patched = true;
@@ -657,7 +293,8 @@ pub fn patch_phone_window_manager_dex(dex: &mut [u8], tables: &DexTables) -> Res
     )?);
 
     let priv_flags_fid = some_or_false!(sym.field(APPLICATION_INFO_CLS, "privateFlags", "I")?);
-    let target_sdk_fid = some_or_false!(sym.field(APPLICATION_INFO_CLS, "targetSdkVersion", "I")?);
+    let target_sdk_fid =
+        some_or_false!(sym.field(APPLICATION_INFO_CLS, "targetSdkVersion", "I")?);
     let pwm_context_fid =
         some_or_false!(sym.field(PHONE_WINDOW_MANAGER_CLS, "mContext", ANDROID_CONTEXT_CLS)?);
     let pwm_funcs_fid = some_or_false!(sym.field(
@@ -665,8 +302,11 @@ pub fn patch_phone_window_manager_dex(dex: &mut [u8], tables: &DexTables) -> Res
         "mWindowManagerFuncs",
         WINDOW_MANAGER_FUNCS_CLS,
     )?);
-    let pwm_appops_fid =
-        some_or_false!(sym.field(PHONE_WINDOW_MANAGER_CLS, "mAppOpsManager", APP_OPS_MANAGER_CLS)?);
+    let pwm_appops_fid = some_or_false!(sym.field(
+        PHONE_WINDOW_MANAGER_CLS,
+        "mAppOpsManager",
+        APP_OPS_MANAGER_CLS
+    )?);
 
     let check_perm_mid = some_or_false!(sym.method(
         ANDROID_CONTEXT_CLS,
@@ -686,7 +326,13 @@ pub fn patch_phone_window_manager_dex(dex: &mut [u8], tables: &DexTables) -> Res
         APP_OPS_MANAGER_CLS,
         "noteOpNoThrow",
         "I",
-        &["I", "I", "Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/String;"],
+        &[
+            "I",
+            "I",
+            "Ljava/lang/String;",
+            "Ljava/lang/String;",
+            "Ljava/lang/String;"
+        ],
     )?);
 
     let sys_app_overlay_str =
@@ -705,7 +351,8 @@ pub fn patch_phone_window_manager_dex(dex: &mut [u8], tables: &DexTables) -> Res
             && (nw0 & 0x00FF) == DALVIK_OP_IGET
             && read_u16_unit(dex, insns_off, pair[1] + 1)? == priv_flags_fid
             && pair[1] + 4 < insns_size
-            && (read_u16_unit(dex, insns_off, pair[1] + 2)? & 0x00FF) == super::dex::DALVIK_OP_CONST_31I
+            && (read_u16_unit(dex, insns_off, pair[1] + 2)? & 0x00FF)
+                == super::dex::DALVIK_OP_CONST_31I
             && (u32::from(read_u16_unit(dex, insns_off, pair[1] + 3)?)
                 | (u32::from(read_u16_unit(dex, insns_off, pair[1] + 4)?) << 16))
                 == PRIVATE_FLAGS_SYSTEM_EXT_PRIVILEGED
@@ -975,7 +622,9 @@ fn resolve_switch_cascade_default_unit(
         DALVIK_OP_GOTO_16 => {
             after_unit as isize + isize::from(read_s16_unit(dex, insns_off, after_unit + 1)?)
         }
-        DALVIK_OP_GOTO_32 => after_unit as isize + read_i32_unit(dex, insns_off, after_unit + 1)? as isize,
+        DALVIK_OP_GOTO_32 => {
+            after_unit as isize + read_i32_unit(dex, insns_off, after_unit + 1)? as isize
+        }
         _ => after_unit as isize,
     };
     if target_isize < 0 || target_isize as usize >= insns_size {
@@ -984,7 +633,12 @@ fn resolve_switch_cascade_default_unit(
     Ok(target_isize as usize)
 }
 
-fn is_invoke_to_method(dex: &[u8], insns_off: usize, unit_idx: usize, target_mid: u16) -> Result<bool> {
+fn is_invoke_to_method(
+    dex: &[u8],
+    insns_off: usize,
+    unit_idx: usize,
+    target_mid: u16,
+) -> Result<bool> {
     let op = read_u16_unit(dex, insns_off, unit_idx)? & 0x00FF;
     let is_invoke = matches!(
         op,
@@ -1216,7 +870,9 @@ pub fn patch_wm_session_dex(dex: &mut [u8], tables: &DexTables) -> Result<bool> 
         return Ok(false);
     };
     if reg_proc != 2 || reg_this != 4 || reg_wms != 5 {
-        bail!("Unexpected registers in Session.<init> (proc={reg_proc}, this={reg_this}, wms={reg_wms})");
+        bail!(
+            "Unexpected registers in Session.<init> (proc={reg_proc}, this={reg_this}, wms={reg_wms})"
+        );
     }
 
     let first_w0 = read_u16_unit(dex, insns_off, block_start)?;
@@ -1572,7 +1228,6 @@ pub fn patch_display_policy_validate_dex(dex: &mut [u8], tables: &DexTables) -> 
 
 pub fn patch_services_jar_bytes_raw(orig_jar: &[u8]) -> Result<Vec<u8>> {
     let mut jar_buf = orig_jar.to_vec();
-    let mut found_display_rotation = false;
     let mut found_start_persistent = false;
     let mut found_phone_window_manager = false;
     let mut found_mute_key = false;
@@ -1580,7 +1235,6 @@ pub fn patch_services_jar_bytes_raw(orig_jar: &[u8]) -> Result<Vec<u8>> {
     let mut found_display_policy = false;
     let mut found_audio_route_ctrl = false;
     let markers = [
-        DISPLAY_ROTATION_CLS,
         USB_ALSA_MANAGER_CLS,
         AUDIO_ROUTE_CALLBACK_CLS,
         ACTIVITY_MANAGER_SERVICE_CLS,
@@ -1591,18 +1245,14 @@ pub fn patch_services_jar_bytes_raw(orig_jar: &[u8]) -> Result<Vec<u8>> {
 
     patch_stored_dex_entries(&mut jar_buf, &markers, |dex_buf, tables| {
         let mut patched_dex = false;
-        if tables.class_methods.contains_key(DISPLAY_ROTATION_CLS)
-            && patch_display_rotation_dex(dex_buf, tables)?
-        {
-            found_display_rotation = true;
-            patched_dex = true;
-        }
         if tables.class_methods.contains_key(USB_ALSA_MANAGER_CLS)
             && patch_usb_alsa_dualsense_denylist_dex(dex_buf, tables)?
         {
             patched_dex = true;
         }
-        if tables.class_methods.contains_key(ACTIVITY_MANAGER_SERVICE_CLS)
+        if tables
+            .class_methods
+            .contains_key(ACTIVITY_MANAGER_SERVICE_CLS)
             && patch_start_persistent_apps_dex(dex_buf, tables)?
         {
             found_start_persistent = true;
@@ -1639,26 +1289,33 @@ pub fn patch_services_jar_bytes_raw(orig_jar: &[u8]) -> Result<Vec<u8>> {
         Ok(patched_dex)
     })?;
 
-    if !found_display_rotation {
-        bail!("Failed locating {DISPLAY_ROTATION_CLS} in services.jar classes*.dex");
-    }
     if !found_start_persistent {
-        bail!("Failed locating {ACTIVITY_MANAGER_SERVICE_CLS} startPersistentApps in services.jar classes*.dex");
+        bail!(
+            "Failed locating {ACTIVITY_MANAGER_SERVICE_CLS} startPersistentApps in services.jar classes*.dex"
+        );
     }
     if !found_phone_window_manager {
-        bail!("Failed locating {PHONE_WINDOW_MANAGER_CLS} checkAddPermission in services.jar classes*.dex");
+        bail!(
+            "Failed locating {PHONE_WINDOW_MANAGER_CLS} checkAddPermission in services.jar classes*.dex"
+        );
     }
     if !found_mute_key {
-        bail!("Failed locating {PHONE_WINDOW_MANAGER_CLS} interceptKeyBeforeQueueing KEYCODE_MUTE handler in services.jar classes*.dex");
+        bail!(
+            "Failed locating {PHONE_WINDOW_MANAGER_CLS} interceptKeyBeforeQueueing KEYCODE_MUTE handler in services.jar classes*.dex"
+        );
     }
     if !found_wm_session {
         bail!("Failed locating {WM_SESSION_CLS} <init> in services.jar classes*.dex");
     }
     if !found_display_policy {
-        bail!("Failed locating {DISPLAY_POLICY_CLS} validateAddingWindowLw in services.jar classes*.dex");
+        bail!(
+            "Failed locating {DISPLAY_POLICY_CLS} validateAddingWindowLw in services.jar classes*.dex"
+        );
     }
     if !found_audio_route_ctrl {
-        bail!("Failed locating {AUDIO_ROUTE_CALLBACK_CLS} onAudioDevicesAdded removePreferredDeviceForStrategy in services.jar classes*.dex");
+        bail!(
+            "Failed locating {AUDIO_ROUTE_CALLBACK_CLS} onAudioDevicesAdded removePreferredDeviceForStrategy in services.jar classes*.dex"
+        );
     }
     Ok(jar_buf)
 }

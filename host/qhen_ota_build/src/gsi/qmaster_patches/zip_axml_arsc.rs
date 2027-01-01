@@ -11,11 +11,11 @@ use zip::{CompressionMethod, ZipArchive};
 
 use super::dex::{DexTables, patch_single_dex, read_i32, read_u16, read_u32, write_u16, write_u32};
 use super::{
-    ANDROID_ATTR_NAME, ANDROID_ATTR_PERMISSION, ANDROID_ATTR_SHARED_USER_ID, ARSC_CHUNK_STRING_POOL,
-    ARSC_CHUNK_TABLE_PACKAGE, ARSC_CHUNK_TABLE_TYPE, AXML_CHUNK_END_ELEMENT, AXML_CHUNK_RES_MAP,
-    AXML_CHUNK_START_ELEMENT, AXML_FILE_MAGIC, AXML_UTF8_FLAG, SYSTEM_UI_PROFILE_RECEIVER_CLS,
-    SYSTEM_UI_PS_RECEIVER_CLS, SYSTEM_UI_STATUS_BAR_RECEIVER_MANIFEST_CLS, find_bytes,
-    is_classes_dex,
+    ANDROID_ATTR_NAME, ANDROID_ATTR_PERMISSION, ANDROID_ATTR_SHARED_USER_ID,
+    ARSC_CHUNK_STRING_POOL, ARSC_CHUNK_TABLE_PACKAGE, ARSC_CHUNK_TABLE_TYPE,
+    AXML_CHUNK_END_ELEMENT, AXML_CHUNK_RES_MAP, AXML_CHUNK_START_ELEMENT, AXML_FILE_MAGIC,
+    AXML_UTF8_FLAG, SYSTEM_UI_PROFILE_RECEIVER_CLS, SYSTEM_UI_PS_RECEIVER_CLS,
+    SYSTEM_UI_STATUS_BAR_RECEIVER_MANIFEST_CLS, find_bytes, is_classes_dex,
 };
 
 const ZIP_LFH_SIG: u32 = 0x0403_4B50;
@@ -59,7 +59,8 @@ pub(super) fn patch_stored_zip_entries(
     }
 
     let spans = {
-        let mut archive = ZipArchive::new(Cursor::new(&*buf)).context("Invalid APK/JAR ZIP archive")?;
+        let mut archive =
+            ZipArchive::new(Cursor::new(&*buf)).context("Invalid APK/JAR ZIP archive")?;
         let mut collected = Vec::new();
         for idx in 0..archive.len() {
             let file = archive.by_index(idx)?;
@@ -109,10 +110,18 @@ pub(super) fn patch_stored_zip_entries(
             continue;
         }
         if read_u32(buf, entry.lfh_off)? != ZIP_LFH_SIG {
-            bail!("Invalid LFH magic at 0x{:x} for {}", entry.lfh_off, entry.name);
+            bail!(
+                "Invalid LFH magic at 0x{:x} for {}",
+                entry.lfh_off,
+                entry.name
+            );
         }
         if read_u32(buf, entry.cde_off)? != ZIP_CDE_SIG {
-            bail!("Invalid CDE magic at 0x{:x} for {}", entry.cde_off, entry.name);
+            bail!(
+                "Invalid CDE magic at 0x{:x} for {}",
+                entry.cde_off,
+                entry.name
+            );
         }
         let new_crc = crc32_ieee(&new_bytes);
         buf[entry.data_off..data_end].copy_from_slice(&new_bytes);
@@ -278,7 +287,9 @@ fn decode_dynamic_huffman_tables(
         if sym < 16 {
             lens.push(sym as u8);
         } else if sym == 16 {
-            let prev = *lens.last().context("Invalid DEFLATE RLE code 16 at start")?;
+            let prev = *lens
+                .last()
+                .context("Invalid DEFLATE RLE code 16 at start")?;
             let rep = 3 + (reader.read_bits(2)? as usize);
             lens.resize(lens.len() + rep, prev);
         } else if sym == 17 {
@@ -449,7 +460,10 @@ fn deflate_for_fixed_span(
     let best = encoder.finish()?;
 
     if best.len() > target_compress_size {
-        bail!("Deflated entry {entry_name} grew ({} > {target_compress_size})", best.len());
+        bail!(
+            "Deflated entry {entry_name} grew ({} > {target_compress_size})",
+            best.len()
+        );
     }
     let best_delta = target_compress_size - best.len();
     if best_delta == 0 || best_delta >= 4 {
@@ -486,7 +500,8 @@ pub(super) fn patch_deflated_zip_entry_fixed_span(
     patch: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
 ) -> Result<()> {
     let (lfh_off, cde_off, comp_size, orig_raw) = {
-        let mut archive = ZipArchive::new(Cursor::new(&*buf)).context("Invalid APK/JAR ZIP archive")?;
+        let mut archive =
+            ZipArchive::new(Cursor::new(&*buf)).context("Invalid APK/JAR ZIP archive")?;
         let mut file = archive
             .by_name(target_name)
             .with_context(|| format!("Missing ZIP entry {target_name}"))?;
@@ -525,7 +540,9 @@ pub(super) fn patch_deflated_zip_entry_fixed_span(
         .checked_add(30)
         .and_then(|val| val.checked_add(fn_len))
         .context("ZIP LFH extra offset overflow")?;
-    let extra_end = extra_off.checked_add(ex_len).context("ZIP LFH extra end overflow")?;
+    let extra_end = extra_off
+        .checked_add(ex_len)
+        .context("ZIP LFH extra end overflow")?;
     let orig_data_end = extra_end
         .checked_add(comp_size)
         .context("ZIP LFH data end overflow")?;
@@ -623,10 +640,13 @@ fn read_string_pool(buf: &[u8], sp_pos: usize) -> Result<Vec<String>> {
         let off = read_u32(buf, sp_pos + sp_hsz + idx * 4)? as usize;
         let mut ptr = sp_pos + s_start + off;
         if is_utf8 {
-            let utf16_hdr = *buf.get(ptr).context("Truncated UTF-8 string pool char length")?;
+            let utf16_hdr = *buf
+                .get(ptr)
+                .context("Truncated UTF-8 string pool char length")?;
             ptr += if (utf16_hdr & 0x80) != 0 { 2 } else { 1 };
             let mut byte_len =
-                *buf.get(ptr).context("Truncated UTF-8 string pool byte length")? as usize;
+                *buf.get(ptr)
+                    .context("Truncated UTF-8 string pool byte length")? as usize;
             if (byte_len & 0x80) != 0 {
                 let low_byte = *buf
                     .get(ptr + 1)
@@ -1006,19 +1026,21 @@ pub fn strip_systemui_psbutton_perm_axml(axml: &[u8]) -> Result<Vec<u8>> {
                 && tag == "receiver"
                 && matches!(
                     comp_name.as_deref(),
-                    Some(SYSTEM_UI_PS_RECEIVER_CLS) | Some(SYSTEM_UI_STATUS_BAR_RECEIVER_MANIFEST_CLS)
+                    Some(SYSTEM_UI_PS_RECEIVER_CLS)
+                        | Some(SYSTEM_UI_STATUS_BAR_RECEIVER_MANIFEST_CLS)
                 );
             if is_target_receiver {
                 let elem = AxmlStartElement::parse(&buf, &chunk)?;
-                let (next_csize, stripped) =
-                    if let Some(attr_off) = elem.find_attr(&buf, &res_ids, ANDROID_ATTR_PERMISSION)? {
-                        (
-                            remove_axml_attribute(&mut buf, scan_pos, size, &elem, attr_off)?,
-                            true,
-                        )
-                    } else {
-                        (size, false)
-                    };
+                let (next_csize, stripped) = if let Some(attr_off) =
+                    elem.find_attr(&buf, &res_ids, ANDROID_ATTR_PERMISSION)?
+                {
+                    (
+                        remove_axml_attribute(&mut buf, scan_pos, size, &elem, attr_off)?,
+                        true,
+                    )
+                } else {
+                    (size, false)
+                };
                 if stripped && comp_name.as_deref() == Some(SYSTEM_UI_PS_RECEIVER_CLS) {
                     stripped_ps_perm = true;
                 }
@@ -1046,7 +1068,9 @@ pub fn strip_systemui_psbutton_perm_axml(axml: &[u8]) -> Result<Vec<u8>> {
     }
 
     if !stripped_ps_perm {
-        bail!("Failed stripping android:permission from {SYSTEM_UI_PS_RECEIVER_CLS} in System-UI AndroidManifest.xml");
+        bail!(
+            "Failed stripping android:permission from {SYSTEM_UI_PS_RECEIVER_CLS} in System-UI AndroidManifest.xml"
+        );
     }
     Ok(buf)
 }

@@ -172,15 +172,53 @@ fn generate_target_platforms(platforms: &[DiscoveredPlatform]) -> String {
     generated
 }
 
+fn resolve_qhen_version(crate_root: &Path) -> String {
+    let version_mk_path = crate_root.join("../../mk/version.mk");
+    println!("cargo:rerun-if-env-changed=QHEN_VERSION");
+    println!("cargo:rerun-if-changed={}", version_mk_path.display());
+
+    if let Ok(env_ver) = env::var("QHEN_VERSION") {
+        let trimmed = env_ver.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+
+    let text = fs::read_to_string(&version_mk_path)
+        .unwrap_or_else(|err| panic!("failed reading {}: {err}", version_mk_path.display()));
+    for raw_line in text.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((lhs, rhs)) = line.split_once('=') else {
+            continue;
+        };
+        let key = lhs.trim_end_matches(['?', ':', '+']).trim();
+        if key == "QHEN_VERSION" {
+            let val = rhs.trim();
+            assert!(
+                !val.is_empty(),
+                "QHEN_VERSION in {} must not be empty",
+                version_mk_path.display()
+            );
+            return val.to_owned();
+        }
+    }
+    panic!("QHEN_VERSION not found in {}", version_mk_path.display());
+}
+
 fn main() {
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR must be set");
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR must be set");
     let crate_root = Path::new(&manifest_dir);
     let out_root = Path::new(&out_dir);
 
+    let qhen_version = resolve_qhen_version(crate_root);
     let platforms = discover_platforms(&crate_root.join("src/platform"));
 
-    let mut embedded = String::from("pub const EMBEDDED_OVERLAY_APKS: &[(&str, &[u8])] = &[\n");
+    let mut embedded = format!("pub const QHEN_VERSION: &str = {qhen_version:?};\n");
+    embedded.push_str("pub const EMBEDDED_OVERLAY_APKS: &[(&str, &[u8])] = &[\n");
     for &(apk_name, rel_path) in OVERLAY_ASSETS {
         let apk_path = crate_root.join(rel_path);
         println!("cargo:rerun-if-changed={}", apk_path.display());

@@ -23,15 +23,15 @@ use crate::firmware::{
 };
 use crate::gsi::apk_sign::QHenSigner;
 use crate::gsi::config::{
-    AID_ROOT, AID_SHELL, DUALSENSE_KEYLAYOUT_FILENAME, EMBEDDED_OVERLAY_APKS, EMBEDDED_QHEN_APK,
-    EMPTY_VENDOR_APP_DIR, EMPTY_VINTF_MANIFEST_PATH, EXPECTED_SHARED_OVERLAY_APKS,
-    EXT4_MAGIC_OFFSET, EXT4_SUPER_MAGIC, EXT4_VOLUME_LABEL, MAC_PERMS_CTX, MAX_SAFE_EXT4_BYTES,
-    PATCHED_VENDOR_VINTF_MANIFEST_PATH, PRIVAPP_PERMISSIONS_QHEN_PATH,
-    PRIVAPP_PERMISSIONS_QHEN_XML, PROPERTY_CONTEXTS_CTX, QHEN_APK_PATH, QHEN_APP_PACKAGE,
-    QHEN_EMPTY_VINTF_MANIFEST_XML, QHEN_FEATURES_XML, QHEN_FW_OVERLAY_NAME, QHEN_KMOD_PATH,
-    QHEN_SERVICE_CONTEXTS, QHEN_SERVICE_CONTEXTS_MARKER, QHEN_SH_PATH, QHEN_SYSCONFIG_XML,
-    QHEN_UNAVAILABLE_FEATURES_XML, QHEN_WIDEVINE_NO_L1_PATH, QHEN_WIDEVINE_RC,
-    QHEN_WIDEVINE_RC_PATH, QHEN_WIDEVINE_SERVICE_PATH, ROOTFS_CTX, SEPOLICY_CTX,
+    AID_ROOT, AID_SHELL, DISPLAY_SETTINGS_XML, DUALSENSE_KEYLAYOUT_FILENAME, EMBEDDED_OVERLAY_APKS,
+    EMBEDDED_QHEN_APK, EMPTY_VENDOR_APP_DIR, EMPTY_VINTF_MANIFEST_PATH,
+    EXPECTED_SHARED_OVERLAY_APKS, EXT4_MAGIC_OFFSET, EXT4_SUPER_MAGIC, EXT4_VOLUME_LABEL,
+    MAC_PERMS_CTX, MAX_SAFE_EXT4_BYTES, PATCHED_VENDOR_VINTF_MANIFEST_PATH,
+    PRIVAPP_PERMISSIONS_QHEN_PATH, PRIVAPP_PERMISSIONS_QHEN_XML, PROPERTY_CONTEXTS_CTX,
+    QHEN_APK_PATH, QHEN_APP_PACKAGE, QHEN_EMPTY_VINTF_MANIFEST_XML, QHEN_FEATURES_XML,
+    QHEN_FW_OVERLAY_NAME, QHEN_KMOD_PATH, QHEN_SERVICE_CONTEXTS, QHEN_SERVICE_CONTEXTS_MARKER,
+    QHEN_SH_PATH, QHEN_SYSCONFIG_XML, QHEN_UNAVAILABLE_FEATURES_XML, QHEN_WIDEVINE_NO_L1_PATH,
+    QHEN_WIDEVINE_RC, QHEN_WIDEVINE_RC_PATH, QHEN_WIDEVINE_SERVICE_PATH, ROOTFS_CTX, SEPOLICY_CTX,
     SERVICE_CONTEXTS_CTX, SHARED_DROPPED_VENDOR_VINTF_HALS, SKIP_MOUNT_CFG, SPARSE_HEADER_MAGIC,
     STAGED_PSW_ADAPTER_AUTH_PATH, STAGED_PSW_ADAPTER_BIN_PATH, STAGED_PSW_FIRMWARE_DIR,
     STAGED_PSW_FIRMWARE_INFO_PATH, STOCK_SECTRACE_SYSTEM_LIBS,
@@ -95,6 +95,7 @@ const SYSCONFIG_PATH: &str = "/system/etc/sysconfig/qhen_sysconfig.xml";
 const FEATURES_PATH: &str = "/system/product/etc/permissions/qhen_features.xml";
 const UNAVAILABLE_FEATURES_PATH: &str =
     "/system/product/etc/permissions/qhen_unavailable_features.xml";
+const DISPLAY_SETTINGS_PATH: &str = "/system/product/etc/display_settings.xml";
 const PRODUCT_OVERLAY_DIR: &str = "/system/product/overlay";
 const PLAT_PROPERTY_CONTEXTS_PATH: &str = "/system/etc/selinux/plat_property_contexts";
 const PLAT_MAC_PERMISSIONS_PATH: &str = "/system/etc/selinux/plat_mac_permissions.xml";
@@ -147,6 +148,7 @@ const STATIC_TEXT_ASSETS: &[(&str, &str, &[u8])] = &[
         QHEN_UNAVAILABLE_FEATURES_XML,
         SYSTEM_FILE_CTX,
     ),
+    (DISPLAY_SETTINGS_PATH, DISPLAY_SETTINGS_XML, SYSTEM_FILE_CTX),
 ];
 
 /// Basic metadata parsed from a raw ext4 system image.
@@ -1046,7 +1048,9 @@ fn patch_plat_mac_permissions(ext4_fs: &mut RecordingExt4, register_qhen_apk: bo
     let merged =
         merge_plat_mac_permissions_xml(&gsi_mac, None, PLATFORM_SEINFO_PACKAGES, &cert_hex)
             .with_context(|| {
-                format!("Failed registering {QHEN_APP_PACKAGE} signer in {PLAT_MAC_PERMISSIONS_PATH}")
+                format!(
+                    "Failed registering {QHEN_APP_PACKAGE} signer in {PLAT_MAC_PERMISSIONS_PATH}"
+                )
             })?;
     println!(
         "[+] Registered {QHEN_APP_PACKAGE} platform signer in {PLAT_MAC_PERMISSIONS_PATH} ({before_len} -> {} B)",
@@ -1434,18 +1438,14 @@ fn apply_selinux_patches(ext4_fs: &mut RecordingExt4, profile: &DeviceProfile) -
     println!("[+] Patched {PLAT_PROPERTY_CONTEXTS_PATH}");
     const PLAT_SERVICE_CONTEXTS_PATH: &str = "/system/etc/selinux/plat_service_contexts";
     if profile.platform == Platform::Bengal && ext4_fs.inner.exists(PLAT_SERVICE_CONTEXTS_PATH) {
-        ext4_fs.patch_text_with_ctx(
-            PLAT_SERVICE_CONTEXTS_PATH,
-            SERVICE_CONTEXTS_CTX,
-            |orig| {
-                let base = match orig.find(QHEN_SERVICE_CONTEXTS_MARKER) {
-                    Some(idx) => orig[..idx].trim_end(),
-                    None => orig.trim_end(),
-                };
-                let qhen_services = normalize_lf(QHEN_SERVICE_CONTEXTS);
-                format!("{base}\n\n{}\n", qhen_services.trim_end())
-            },
-        )?;
+        ext4_fs.patch_text_with_ctx(PLAT_SERVICE_CONTEXTS_PATH, SERVICE_CONTEXTS_CTX, |orig| {
+            let base = match orig.find(QHEN_SERVICE_CONTEXTS_MARKER) {
+                Some(idx) => orig[..idx].trim_end(),
+                None => orig.trim_end(),
+            };
+            let qhen_services = normalize_lf(QHEN_SERVICE_CONTEXTS);
+            format!("{base}\n\n{}\n", qhen_services.trim_end())
+        })?;
         println!("[+] Patched {PLAT_SERVICE_CONTEXTS_PATH}");
     }
     Ok(())
@@ -1483,12 +1483,12 @@ fn sync_sibling_art_profile(
     Ok(())
 }
 
-/// Applies in-place DEX patches when present: services.jar (lock display to ROTATION_90 and
-/// denylist PS Link USB audio so com.qhen drives routing), Launcher3QuickStep.apk (hide the
-/// pinned first-page Quick Search Box so row-0 icons survive reloads), and Settings.apk (disable
-/// the dead logpersist preference that spins Developer Options under ro.debuggable=1). Removes
-/// stale AOT artifacts so ART executes the updated bytecode, and syncs services.jar.prof when
-/// present (the Android 15 GSI ships no sibling .prof for Launcher3QuickStep.apk or Settings.apk).
+/// Applies in-place DEX patches when present: services.jar (denylist PS Link USB audio so
+/// com.qhen drives routing), Launcher3QuickStep.apk (hide the pinned first-page Quick Search Box
+/// so row-0 icons survive reloads), and Settings.apk (disable the dead logpersist preference that
+/// spins Developer Options under ro.debuggable=1). Removes stale AOT artifacts so ART executes
+/// the updated bytecode, and syncs services.jar.prof when present (the Android 15 GSI ships no
+/// sibling .prof for Launcher3QuickStep.apk or Settings.apk).
 fn patch_services_jar_with_qmaster(orig_jar: &[u8]) -> Result<Vec<u8>> {
     let base = patch_services_jar_for_qmaster(orig_jar)?;
     patch_services_jar_bytes_raw(&base)
@@ -1872,13 +1872,20 @@ fn install_qmaster_and_sony_apps(
         },
     )?;
     if libs_copied > 0 && ext4_fs.inner.exists("/system/etc/public.libraries.txt") {
-        ext4_fs.patch_text_with_ctx("/system/etc/public.libraries.txt", SYSTEM_FILE_CTX, |orig| {
-            if orig.contains("libSecSrvWrapper.so") {
-                orig.to_owned()
-            } else {
-                format!("{}\nlibSecSrvWrapper.so nopreload\n", orig.trim_end_matches('\n'))
-            }
-        })?;
+        ext4_fs.patch_text_with_ctx(
+            "/system/etc/public.libraries.txt",
+            SYSTEM_FILE_CTX,
+            |orig| {
+                if orig.contains("libSecSrvWrapper.so") {
+                    orig.to_owned()
+                } else {
+                    format!(
+                        "{}\nlibSecSrvWrapper.so nopreload\n",
+                        orig.trim_end_matches('\n')
+                    )
+                }
+            },
+        )?;
     }
 
     let cdb_copied = copy_fw_matching_dir(
@@ -1893,7 +1900,8 @@ fn install_qmaster_and_sony_apps(
     for subdir in ["permissions", "default-permissions", "sysconfig"] {
         let src_dir = format!("/etc/{subdir}");
         for xml_name in list_ext4_regular_files(&sext_fw, &src_dir) {
-            if !xml_name.ends_with(".xml") || (!xml_name.contains("sie") && !xml_name.contains("qlite"))
+            if !xml_name.ends_with(".xml")
+                || (!xml_name.contains("sie") && !xml_name.contains("qlite"))
             {
                 continue;
             }
@@ -1920,8 +1928,8 @@ fn install_qmaster_and_sony_apps(
     )?;
 
     if let Ok(systemui_raw) = sext_fw.read_file("/priv-app/System-UI/System-UI.apk") {
-        let patched_systemui = patch_systemui_apk_bytes(systemui_raw)
-            .context("Failed patching System-UI.apk")?;
+        let patched_systemui =
+            patch_systemui_apk_bytes(systemui_raw).context("Failed patching System-UI.apk")?;
         ext4_fs.write_root_file(
             &patched_systemui,
             "/system/system_ext/priv-app/System-UI/System-UI.apk",
@@ -2190,7 +2198,12 @@ pub fn compile_gsi_ext4_with_kmod(
     install_stock_sectrace_libs(&mut ext4_fs, &fw_source)?;
     let qmaster_installed = install_qmaster_and_sony_apps(&mut ext4_fs, profile, firmware_dir)?;
     if qmaster_installed {
-        apply_qmaster_audio_elf_patches(&mut ext4_fs, profile, firmware_dir, &mut staged_overrides)?;
+        apply_qmaster_audio_elf_patches(
+            &mut ext4_fs,
+            profile,
+            firmware_dir,
+            &mut staged_overrides,
+        )?;
     }
     install_bluetooth(&mut ext4_fs, profile, bluetooth_fw)?;
     install_dualsense_input_configs(&mut ext4_fs, profile)?;

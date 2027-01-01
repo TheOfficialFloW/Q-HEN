@@ -258,8 +258,8 @@ fn patch_pswireless_open_device_single_config_in_dex(
     };
     let raw_desc_pc = *raw_desc_pc;
 
-    let set_cfg_mid =
-        set_cfg_mid.with_context(|| format!("{label}: missing access$setCurrentConfiguration$p"))?;
+    let set_cfg_mid = set_cfg_mid
+        .with_context(|| format!("{label}: missing access$setCurrentConfiguration$p"))?;
     let get_cur_cfg_mid = get_cur_cfg_mid
         .with_context(|| format!("{label}: missing access$getCurrentConfiguration$p"))?;
     let get_if_cnt_mid =
@@ -464,7 +464,9 @@ fn patch_audioservice_ps_button_dispatch(dex: &mut [u8], tables: &DexTables) -> 
     let methods = tables
         .class_methods
         .get(SYSTEM_UI_SYSTEM_BTN_HANDLER_CLS)
-        .ok_or_else(|| anyhow::anyhow!("Missing {SYSTEM_UI_SYSTEM_BTN_HANDLER_CLS} in AudioServiceHost DEX"))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!("Missing {SYSTEM_UI_SYSTEM_BTN_HANDLER_CLS} in AudioServiceHost DEX")
+        })?;
     let mut patched = false;
     for entry in methods {
         if entry.code_off == 0 || !entry.handles_key_event(dex, tables)? {
@@ -524,9 +526,10 @@ pub fn patch_audioservice_dex_bytes_inner(dex_bytes: &[u8]) -> Result<Vec<u8>> {
         .unwrap_or(0);
 
     let mut patched_capture_role = 0usize;
-    if let Some(target_mids) =
-        tables.method_ids("Landroid/media/AudioSystem;", "setDevicesRoleForCapturePreset")
-    {
+    if let Some(target_mids) = tables.method_ids(
+        "Landroid/media/AudioSystem;",
+        "setDevicesRoleForCapturePreset",
+    ) {
         for &mid in target_mids {
             let mut pat = [0u8; 4];
             pat[0..2].copy_from_slice(&DALVIK_OP_INVOKE_STATIC_3.to_le_bytes());
@@ -725,7 +728,10 @@ pub fn patch_authservicehost_apk_bytes(mut apk_buf: Vec<u8>) -> Result<Vec<u8>> 
 }
 
 fn patch_pswireless_disable_auto_update(dex: &mut [u8], tables: &DexTables) -> Result<()> {
-    let Some(methods) = tables.class_methods.get("Lcom/playstation/pswireless/PSWireless;") else {
+    let Some(methods) = tables
+        .class_methods
+        .get("Lcom/playstation/pswireless/PSWireless;")
+    else {
         return Ok(());
     };
     let Some(entry) = methods
@@ -753,7 +759,9 @@ fn patch_systemui_overlay_layout(dex: &mut [u8], tables: &DexTables) -> Result<b
     let entry = methods
         .iter()
         .find(|item| item.name == "getDefaultLayoutParams" && item.code_off != 0)
-        .context(format!("Missing getDefaultLayoutParams in {SYSTEM_UI_OVERLAY_MANAGER_CLS}"))?;
+        .context(format!(
+            "Missing getDefaultLayoutParams in {SYSTEM_UI_OVERLAY_MANAGER_CLS}"
+        ))?;
     let (insns_size, insns_off) = get_method_insns(dex, entry.code_off)?;
     let offsets = collect_dalvik_insn_offsets(dex, insns_off, insns_size)?;
     let mut patched_type = false;
@@ -766,7 +774,9 @@ fn patch_systemui_overlay_layout(dex: &mut [u8], tables: &DexTables) -> Result<b
         }
     }
     if !patched_type {
-        bail!("Failed patching overlay type in {SYSTEM_UI_OVERLAY_MANAGER_CLS}.getDefaultLayoutParams");
+        bail!(
+            "Failed patching overlay type in {SYSTEM_UI_OVERLAY_MANAGER_CLS}.getDefaultLayoutParams"
+        );
     }
     Ok(true)
 }
@@ -796,7 +806,10 @@ fn patch_systemui_app_state_manager(
     if usize::from(holder_field_idx) >= field_count {
         bail!("Field index {holder_field_idx} out of bounds ({field_count})");
     }
-    let owner_cls_idx = u32::from(read_u16(dex, field_off + usize::from(holder_field_idx) * 8)?);
+    let owner_cls_idx = u32::from(read_u16(
+        dex,
+        field_off + usize::from(holder_field_idx) * 8,
+    )?);
     mutate_dex_member_flags(
         dex,
         owner_cls_idx,
@@ -845,7 +858,9 @@ fn patch_systemui_app_state_manager(
         } else if entry.name == "initializeWithContext" {
             let regs_size = read_u16(dex, entry.code_off)?;
             if regs_size < 2 || insns_size < 8 {
-                bail!("AppStateManager.initializeWithContext geometry too small (regs: {regs_size}, insns: {insns_size})");
+                bail!(
+                    "AppStateManager.initializeWithContext geometry too small (regs: {regs_size}, insns: {insns_size})"
+                );
             }
             let ctx_reg = regs_size - 1;
             let words = [
@@ -961,17 +976,28 @@ fn find_and_patch_systemui_foreground_checker(
         "Ljava/lang/Object;",
         &["Ljava/lang/String;"],
     )?;
-    let am_get_tasks_mid =
-        sym.req_method("Landroid/app/ActivityManager;", "getRunningTasks", "Ljava/util/List;", &["I"])?;
+    let am_get_tasks_mid = sym.req_method(
+        "Landroid/app/ActivityManager;",
+        "getRunningTasks",
+        "Ljava/util/List;",
+        &["I"],
+    )?;
     let list_is_empty_mid = sym.req_method("Ljava/util/List;", "isEmpty", "Z", &[])?;
     let list_get_mid = sym.req_method("Ljava/util/List;", "get", "Ljava/lang/Object;", &["I"])?;
-    let cn_get_pkg_mid =
-        sym.req_method("Landroid/content/ComponentName;", "getPackageName", "Ljava/lang/String;", &[])?;
+    let cn_get_pkg_mid = sym.req_method(
+        "Landroid/content/ComponentName;",
+        "getPackageName",
+        "Ljava/lang/String;",
+        &[],
+    )?;
     let str_equals_mid =
         sym.req_method("Ljava/lang/String;", "equals", "Z", &["Ljava/lang/Object;"])?;
 
     if hdr.tries > 1 {
-        bail!("Unexpected tries_size {} on {cls_desc}.{method_name}", hdr.tries);
+        bail!(
+            "Unexpected tries_size {} on {cls_desc}.{method_name}",
+            hdr.tries
+        );
     }
 
     let units: [u16; 55] = [
@@ -1112,13 +1138,19 @@ pub fn patch_systemui_status_bar_unbind(dex: &mut [u8], tables: &DexTables) -> R
         if entry.is_virt
             && entry.name == "onUnbind"
             && entry.code_off != 0
-            && tables.method_matches_sig(dex, entry.method_idx, "Z", &["Landroid/content/Intent;"])?
+            && tables.method_matches_sig(
+                dex,
+                entry.method_idx,
+                "Z",
+                &["Landroid/content/Intent;"],
+            )?
         {
             unbind_code_off = Some(entry.code_off);
             break;
         }
     }
-    let code_off = unbind_code_off.context("Missing SystemUIService.onUnbind(Intent)Z in System-UI DEX")?;
+    let code_off =
+        unbind_code_off.context("Missing SystemUIService.onUnbind(Intent)Z in System-UI DEX")?;
     let hdr = read_code_header(dex, code_off)?;
     if hdr.tries != 0 || hdr.ins != 2 || hdr.regs < 5 || hdr.outs < 2 || hdr.insns_size < 32 {
         bail!(
@@ -1132,8 +1164,12 @@ pub fn patch_systemui_status_bar_unbind(dex: &mut [u8], tables: &DexTables) -> R
     }
 
     let sym = DexLookup::new(dex, tables);
-    let intent_get_action_mid =
-        sym.req_method("Landroid/content/Intent;", "getAction", "Ljava/lang/String;", &[])?;
+    let intent_get_action_mid = sym.req_method(
+        "Landroid/content/Intent;",
+        "getAction",
+        "Ljava/lang/String;",
+        &[],
+    )?;
     let istatusbar_type_idx = sym.req_type(SYSTEM_UI_ISTATUS_BAR_CLS)?;
     let class_get_name_mid =
         sym.req_method("Ljava/lang/Class;", "getName", "Ljava/lang/String;", &[])?;
@@ -1151,8 +1187,12 @@ pub fn patch_systemui_status_bar_unbind(dex: &mut [u8], tables: &DexTables) -> R
         "V",
         &[],
     )?;
-    let svc_on_unbind_mid =
-        sym.req_method("Landroid/app/Service;", "onUnbind", "Z", &["Landroid/content/Intent;"])?;
+    let svc_on_unbind_mid = sym.req_method(
+        "Landroid/app/Service;",
+        "onUnbind",
+        "Z",
+        &["Landroid/content/Intent;"],
+    )?;
 
     let class_lookup_unit = 7usize;
     let super_unbind_unit = 27usize;
@@ -1239,8 +1279,12 @@ fn patch_systemui_status_bar_control(
     let sym = DexLookup::new(dex, tables);
     let companion_type_idx = sym.req_type(SYSTEM_UI_STATUS_BAR_RECEIVER_COMPANION_CLS)?;
     let rcv_type_idx = sym.req_type(SYSTEM_UI_STATUS_BAR_RECEIVER_CLS)?;
-    let companion_init_mid =
-        sym.req_method(SYSTEM_UI_STATUS_BAR_RECEIVER_COMPANION_CLS, "<init>", "V", &[])?;
+    let companion_init_mid = sym.req_method(
+        SYSTEM_UI_STATUS_BAR_RECEIVER_COMPANION_CLS,
+        "<init>",
+        "V",
+        &[],
+    )?;
     let rcv_state_fid = sym.req_field(
         SYSTEM_UI_STATUS_BAR_RECEIVER_CLS,
         "a",
@@ -1278,7 +1322,11 @@ fn patch_systemui_status_bar_control(
             dex,
             insns_off,
             13,
-            &[(1 << 8) | DALVIK_OP_CONST_4, (1 << 8) | 0x0069, rcv_state_fid],
+            &[
+                (1 << 8) | DALVIK_OP_CONST_4,
+                (1 << 8) | 0x0069,
+                rcv_state_fid,
+            ],
             20,
         )?;
     }
@@ -1383,7 +1431,8 @@ pub fn patch_systemui_dex_with_stats(
     if patch_systemui_overlay_layout(&mut dex, &tables)? {
         stats.overlay_layout = true;
     }
-    if let Some((exit_cls, exit_mid)) = find_and_patch_systemui_foreground_checker(&mut dex, &tables)?
+    if let Some((exit_cls, exit_mid)) =
+        find_and_patch_systemui_foreground_checker(&mut dex, &tables)?
     {
         stats.foreground_checker = true;
         if patch_systemui_app_state_manager(&mut dex, &tables, &exit_cls, exit_mid)? {

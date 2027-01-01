@@ -193,6 +193,20 @@ static int ds_play_ff_effect(struct input_dev *dev, void *data,
 	return 0;
 }
 
+/*
+ * Prefix of drivers/input/evdev.c's private struct evdev up to dev.
+ * Verified at runtime via handle.{dev,private,name} before locking mutex.
+ */
+struct evdev_view {
+	int open;
+	struct input_handle handle;
+	void *grab;
+	struct list_head client_list;
+	spinlock_t client_lock;
+	struct mutex mutex;
+	struct device dev;
+};
+
 static int match_evdev_child(struct device *dev, void *data)
 {
 	const char *name = dev_name(dev);
@@ -201,15 +215,35 @@ static int match_evdev_child(struct device *dev, void *data)
 	       name[5] >= '0' && name[5] <= '9';
 }
 
-static void trigger_evdev_reopen(struct input_dev *dev)
+static struct device *find_evdev_child(struct input_dev *dev)
 {
-	struct device *evdev_dev;
-
 	/* device_find_child() dereferences parent->p, set during device_add(). */
 	if (!dev || !device_is_registered(&dev->dev))
-		return;
+		return NULL;
 
-	evdev_dev = device_find_child(&dev->dev, NULL, match_evdev_child);
+	return device_find_child(&dev->dev, NULL, match_evdev_child);
+}
+
+static struct evdev_view *get_evdev_view(struct input_dev *dev,
+					 struct device *evdev_dev)
+{
+	struct evdev_view *evdev;
+
+	if (!evdev_dev)
+		return NULL;
+
+	evdev = container_of(evdev_dev, struct evdev_view, dev);
+	if (READ_ONCE(evdev->handle.dev) != dev ||
+	    READ_ONCE(evdev->handle.private) != evdev ||
+	    READ_ONCE(evdev->handle.name) != dev_name(evdev_dev)) {
+		pr_warn("[qhen] Unexpected evdev layout; skipping FF retrofit\n");
+		return NULL;
+	}
+	return evdev;
+}
+
+static void trigger_evdev_reopen(struct device *evdev_dev)
+{
 	if (!evdev_dev)
 		return;
 
@@ -222,7 +256,6 @@ static void trigger_evdev_reopen(struct input_dev *dev)
 		kobject_uevent(&evdev_dev->kobj, KOBJ_ADD);
 		evdev_dev->kobj.state_remove_uevent_sent = 0;
 	}
-	put_device(evdev_dev);
 }
 
 static bool is_ds_sony_input(const struct input_dev *dev)
@@ -273,6 +306,8 @@ static bool is_internal_ds_input(struct input_dev *dev)
 
 static int retrofit_gamepad_dev(struct input_dev *dev)
 {
+	struct device *evdev_dev;
+	struct evdev_view *evdev;
 	unsigned long flags;
 	bool internal;
 	bool dz_changed = false;
@@ -290,30 +325,57 @@ static int retrofit_gamepad_dev(struct input_dev *dev)
 		flat = DS_STICK_FLAT;
 	}
 
+	evdev_dev = find_evdev_child(dev);
+	evdev = get_evdev_view(dev, evdev_dev);
+
+	/*
+	 * Serialize against evdev_do_ioctl() (EVIOCGEFFECTS, EVIOCSFF,
+	 * EVIOCRMFF) and evdev_write() using evdev->mutex (lock order matching
+	 * evdev_open_device(): evdev->mutex -> dev->mutex). input_ff_create()
+	 * publishes dev->ff, dev->event, and EV_FF before
+	 * input_ff_create_memless() finishes initializing ff->private and the
+	 * memless callbacks, and input_ff_upload()/input_ff_erase() load
+	 * dev->ff before testing EV_FF without an acquire barrier.
+	 */
+	if (evdev)
+		mutex_lock(&evdev->mutex);
 	mutex_lock(&dev->mutex);
 	if (internal)
 		dz_changed = update_stick_deadzones(dev, fuzz, flat);
 	if (!dev->ff) {
-		input_set_capability(dev, EV_FF, FF_RUMBLE);
-		rc = input_ff_create_memless(dev, NULL, ds_play_ff_effect);
-		if (rc) {
-			spin_lock_irqsave(&dev->event_lock, flags);
-			__clear_bit(EV_FF, dev->evbit);
-			bitmap_zero(dev->ffbit, FF_CNT);
-			spin_unlock_irqrestore(&dev->event_lock, flags);
-			pr_err("[qhen] input_ff_create_memless failed (rc %d)\n", rc);
+		if (evdev_dev && !evdev) {
+			rc = -EINVAL;
 		} else {
-			ff_added = true;
+			/*
+			 * Only set FF_RUMBLE in ffbit before creating ff;
+			 * input_ff_create() sets EV_FF once dev->ff exists.
+			 */
+			__set_bit(FF_RUMBLE, dev->ffbit);
+			rc = input_ff_create_memless(dev, NULL,
+						     ds_play_ff_effect);
+			if (rc) {
+				spin_lock_irqsave(&dev->event_lock, flags);
+				__clear_bit(EV_FF, dev->evbit);
+				bitmap_zero(dev->ffbit, FF_CNT);
+				spin_unlock_irqrestore(&dev->event_lock, flags);
+				pr_err("[qhen] input_ff_create_memless failed (rc %d)\n",
+				       rc);
+			} else {
+				ff_added = true;
+			}
 		}
 	}
 	mutex_unlock(&dev->mutex);
+	if (evdev)
+		mutex_unlock(&evdev->mutex);
 
 	if (dz_changed || ff_added) {
 		pr_info("[qhen] Configured '%s' (internal: %d, ff: %d, fuzz: %d, flat: %d)\n",
 			dev->name ? dev->name : "DualSense",
 			internal ? 1 : 0, ff_added ? 1 : 0, fuzz, flat);
-		trigger_evdev_reopen(dev);
+		trigger_evdev_reopen(evdev_dev);
 	}
+	put_device(evdev_dev);
 	return rc;
 }
 
@@ -332,9 +394,9 @@ static int internal_ds_battery_get_property(struct power_supply *psy,
 
 /*
  * Idempotently configures every live hid-playstation DualSense entry under
- * ps_devices_lock (lock order: ps_devices_lock -> dev->mutex). Walking
- * ps_devices_list skips hid-generic and uinput devices sharing a Sony VID/PID
- * and serializes against ps_remove().
+ * ps_devices_lock (lock order: ps_devices_lock -> evdev->mutex -> dev->mutex).
+ * Walking ps_devices_list skips hid-generic and uinput devices sharing a Sony
+ * VID/PID and serializes against ps_remove().
  */
 static u32 scan_existing_controllers(void)
 {

@@ -132,6 +132,10 @@ pub const QHEN_FEATURES_XML: &str = include_str!("../../data/qhen_features.xml")
 pub const QHEN_UNAVAILABLE_FEATURES_XML: &str =
     include_str!("../../data/qhen_unavailable_features.xml");
 
+/// DisplayWindowSettingsProvider base config locking the built-in portrait LCD panel to
+/// landscape (Surface.ROTATION_90, fixedToUserRotation=2) while leaving external displays stock.
+pub const DISPLAY_SETTINGS_XML: &str = include_str!("../../data/display_settings.xml");
+
 /// Init script for the optional user-supplied Widevine L3 DRM HAL (--widevine).
 pub const QHEN_WIDEVINE_RC: &str = include_str!("../../data/qhen_widevine.rc");
 pub const QHEN_WIDEVINE_RC_PATH: &str = "/system/etc/init/qhen_widevine.rc";
@@ -432,7 +436,7 @@ pub const BUILD_PROP_OVERRIDES: &[(&str, &str)] = &[
     ("persist.vendor.data.qmipriod_load", "0"),
     ("persist.vendor.data.shsusr_load", "0"),
     // Match the ~8-inch 1080x1920 (~277 PPI) native-portrait panel mounted in landscape: let
-    // SetupWizard follow landscape rotation and rotate the boot animation to match DisplayRotation.
+    // SetupWizard follow landscape rotation and rotate the boot animation to match display_settings.xml.
     ("ro.setupwizard.rotation_locked", "false"),
     ("ro.sf.lcd_density", "280"),
     ("ro.bootanim.set_orientation_logical_0", "ORIENTATION_90"),

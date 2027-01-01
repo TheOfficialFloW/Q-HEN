@@ -53,22 +53,13 @@ pub(super) const OP_CONST_HIGH16: u16 = 0x15;
 pub(super) const OP_CONST_STRING: u16 = 0x1A;
 pub(super) const OP_CONST_STRING_JUMBO: u16 = 0x1B;
 pub const OP_NEW_INSTANCE: u16 = 0x22;
-pub(super) const OP_GOTO: u16 = 0x28;
 pub const OP_IF_EQ: u16 = 0x32;
 pub const OP_IF_NE: u16 = 0x33;
 pub const OP_IF_EQZ: u16 = 0x38;
-pub(super) const OP_AGET_BOOLEAN: u16 = 0x47;
-pub(super) const OP_IGET: u16 = 0x52;
-pub(super) const OP_IGET_BOOLEAN: u16 = 0x55;
-pub(super) const OP_IPUT: u16 = 0x59;
 pub(super) const OP_IPUT_BOOLEAN: u16 = 0x5C;
 pub const OP_SGET_OBJECT: u16 = 0x62;
 pub(super) const OP_SGET_BOOLEAN: u16 = 0x63;
-pub(super) const OP_INVOKE_VIRTUAL: u16 = 0x6E;
-pub(super) const OP_INVOKE_VIRTUAL_1: u16 = 0x106E;
 pub(super) const OP_INVOKE_DIRECT: u16 = 0x70;
-pub(super) const OP_INVOKE_STATIC_4: u16 = 0x4071;
-pub(super) const OP_INVOKE_VIRTUAL_RANGE: u16 = 0x74;
 pub(super) const OP_INVOKE_DIRECT_RANGE: u16 = 0x76;
 pub const OP_AND_INT_2ADDR: u16 = 0xB5;
 
@@ -90,11 +81,6 @@ pub const fn dalvik_fmt_reg_op(opcode: u16, reg_or_imm: u16) -> u16 {
 /// Encodes Dalvik format 22c/22t leading unit (B|A|op).
 pub const fn dalvik_fmt_two_reg_op(opcode: u16, reg_a: u16, reg_b: u16) -> u16 {
     opcode | ((reg_a & 0xF) << 8) | ((reg_b & 0xF) << 12)
-}
-
-/// Encodes Dalvik format 35c register-list word for four arguments {arg0, arg1, arg2, arg3}.
-pub(super) const fn dalvik_fmt35c_args4(arg0: u16, arg1: u16, arg2: u16, arg3: u16) -> u16 {
-    (arg0 & 0xF) | ((arg1 & 0xF) << 4) | ((arg2 & 0xF) << 8) | ((arg3 & 0xF) << 12)
 }
 
 pub(super) fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
@@ -131,10 +117,6 @@ fn code_unit_byte_offset(insns_offset: usize, unit_index: usize) -> Result<usize
 
 pub fn read_code_unit(dex: &[u8], insns_offset: usize, unit_index: usize) -> Result<u16> {
     read_u16(dex, code_unit_byte_offset(insns_offset, unit_index)?)
-}
-
-pub(super) fn read_code_s16(dex: &[u8], insns_offset: usize, unit_index: usize) -> Result<i16> {
-    Ok(read_code_unit(dex, insns_offset, unit_index)? as i16)
 }
 
 pub(super) fn write_code_unit(
@@ -193,10 +175,6 @@ pub(super) fn matches_code_units(
         }
     }
     Ok(true)
-}
-
-pub(super) fn resolve_branch_target(origin_unit: usize, rel_offset: isize) -> Option<usize> {
-    origin_unit.checked_add_signed(rel_offset)
 }
 
 fn read_uleb128(buf: &[u8], mut cursor: usize) -> Result<(u32, usize)> {
@@ -421,18 +399,6 @@ fn parse_dex_tables_for_classes(dex: &[u8], target_classes: &[&str]) -> Result<O
 }
 
 impl DexTables {
-    pub(super) fn string_id(&self, target: &str) -> Option<u16> {
-        self.strings
-            .iter()
-            .position(|item| item == target)
-            .and_then(|index| u16::try_from(index).ok())
-    }
-
-    pub(super) fn require_string_id(&self, target: &str) -> Result<u16> {
-        self.string_id(target)
-            .with_context(|| format!("Missing or out-of-range DEX string {target}"))
-    }
-
     pub(super) fn method_ids(&self, class_desc: &str, method_name: &str) -> Option<&[u16]> {
         self.methods
             .get(&(class_desc.to_owned(), method_name.to_owned()))

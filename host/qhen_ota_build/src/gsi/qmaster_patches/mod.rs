@@ -8,22 +8,25 @@ mod zip_axml_arsc;
 
 pub use qmaster::patch_qmaster_apk_bytes;
 #[doc(hidden)]
-pub use qmaster::{nop_qmaster_sleep_timeout_clobber, nop_qmaster_system_power_wakelocks};
-
-pub use services::{
-    patch_launcher3_apk_bytes_raw, patch_services_jar_bytes_raw,
-    patch_settings_provider_apk_bytes_raw,
+pub use qmaster::{
+    nop_qmaster_sleep_timeout_clobber, nop_qmaster_system_power_wakelocks,
+    patch_qmaster_react_teardown_in_dex, patch_system_display_remove_listeners_in_dex,
 };
+
 #[doc(hidden)]
 pub use services::{
     patch_display_policy_validate_dex, patch_phone_window_manager_dex,
     patch_phone_window_manager_mute_key_dex, patch_wm_session_dex,
 };
+pub use services::{
+    patch_launcher3_apk_bytes_raw, patch_services_jar_bytes_raw,
+    patch_settings_provider_apk_bytes_raw,
+};
 
 pub use sony_apps::{
-    SystemUiPatchStats, patch_and_resign_sony_priv_apk, patch_audioservicehost_apk_open_device_guard,
-    patch_audioservicehost_dex_open_device_guard, patch_authservicehost_apk_bytes,
-    patch_systemui_apk_bytes, patch_systemui_dex_with_stats,
+    SystemUiPatchStats, patch_and_resign_sony_priv_apk,
+    patch_audioservicehost_apk_open_device_guard, patch_audioservicehost_dex_open_device_guard,
+    patch_authservicehost_apk_bytes, patch_systemui_apk_bytes, patch_systemui_dex_with_stats,
 };
 #[doc(hidden)]
 pub use sony_apps::{patch_audioservice_dex_bytes_inner, patch_systemui_status_bar_unbind};
@@ -214,7 +217,12 @@ pub(super) fn is_classes_dex(name: &str) -> bool {
     name.starts_with("classes") && name.ends_with(".dex")
 }
 
-pub(super) fn find_bytes(haystack: &[u8], needle: &[u8], start: usize, end: usize) -> Option<usize> {
+pub(super) fn find_bytes(
+    haystack: &[u8],
+    needle: &[u8],
+    start: usize,
+    end: usize,
+) -> Option<usize> {
     let clamped_end = end.min(haystack.len());
     if start >= clamped_end || needle.is_empty() {
         return None;

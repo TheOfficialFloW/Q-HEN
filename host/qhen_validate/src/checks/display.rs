@@ -247,22 +247,31 @@ fn eval_assistant_no_hotword(raw: &str) -> (bool, String) {
     )
 }
 
-fn eval_rotation_hardening(
-    wm_after_settings: &str,
-    wm_after_cmd: &str,
-    post_user_rot: &str,
-    post_accel_rot: &str,
-) -> bool {
+fn eval_rotation_hardening(raw: &str) -> (bool, String) {
+    if is_adb_error(raw) {
+        return (false, raw.trim().to_owned());
+    }
+    let kv = parse_kv_lines(raw);
+    let cfg_fixed = kv_i64(&kv, "cfg_fixed", 0);
+    let user_rot = kv_str(&kv, "user_rot", "");
+    let accel_rot = kv_str(&kv, "accel_rot", "");
+    let wm_disp = kv_str(&kv, "wm_disp", "");
     let tokens = [
         "cur=1920x1080",
         "mCurrentRotation=ROTATION_90",
         "mUserRotationMode=USER_ROTATION_LOCKED",
         "mUserRotation=ROTATION_90",
+        "mFixedToUserRotation=true",
     ];
-    tokens.iter().all(|token| wm_after_settings.contains(token))
-        && post_user_rot == "1"
-        && post_accel_rot == "0"
-        && tokens.iter().all(|token| wm_after_cmd.contains(token))
+    let wm_ok = tokens.iter().all(|token| wm_disp.contains(token));
+    let ok = cfg_fixed >= 1 && user_rot == "1" && accel_rot == "0" && wm_ok;
+    (
+        ok,
+        format!(
+            "cfg_fixed: {cfg_fixed}, settings: ({user_rot}/{accel_rot}), wm: {}",
+            collapse_whitespace(wm_disp)
+        ),
+    )
 }
 
 /// Validates a full standby sleep/s2idle/wake cycle, including Wi-Fi link/IP retention,
@@ -420,44 +429,15 @@ pub fn eval_hardware_absence_props(raw: &str) -> (bool, String) {
     )
 }
 
-fn restore_system_setting(validator: &Validator, key: &str, value: &str) {
-    let cleaned = value.trim();
-    if matches!(cleaned, "0" | "1" | "2" | "3") {
-        validator.shell(&format!("cmd settings put system {key} {cleaned}"));
-    } else if cleaned == "null" {
-        validator.shell(&format!("cmd settings delete system {key}"));
-    }
-}
-
 fn test_rotation_hardening(validator: &Validator) -> (bool, String) {
-    let orig_user = validator.shell("cmd settings get system user_rotation");
-    let orig_accel = validator.shell("cmd settings get system accelerometer_rotation");
-    let wm_grep = "dumpsys window displays | grep -E 'cur=|mCurrentRotation=|mUserRotationMode=|mFixedToUserRotation='";
-
-    let after_settings = validator.shell(&format!(
-        "cmd settings put system user_rotation 0; cmd settings put system accelerometer_rotation 1; sleep 0.2; {wm_grep}"
-    ));
-    let after_cmd = validator.shell(&format!(
-        "cmd window user-rotation free; cmd window user-rotation lock 0; sleep 0.2; {wm_grep}"
-    ));
-    let post_user = validator.shell("cmd settings get system user_rotation");
-    let post_accel = validator.shell("cmd settings get system accelerometer_rotation");
-
-    let ok = eval_rotation_hardening(&after_settings, &after_cmd, &post_user, &post_accel);
-    if ok {
-        restore_system_setting(validator, "user_rotation", "1");
-        restore_system_setting(validator, "accelerometer_rotation", "0");
-    } else {
-        restore_system_setting(validator, "user_rotation", &orig_user);
-        restore_system_setting(validator, "accelerometer_rotation", &orig_accel);
-    }
-    (
-        ok,
-        format!(
-            "post_wm: ({post_user}/{post_accel}), after_settings: {}",
-            collapse_whitespace(&after_settings)
-        ),
-    )
+    let raw = validator.shell(
+        "printf 'cfg_fixed=%s\\nuser_rot=%s\\naccel_rot=%s\\nwm_disp=%s\\n' \
+         \"$(grep -c 'fixedToUserRotation=\"2\"' /system/product/etc/display_settings.xml 2>/dev/null || echo 0)\" \
+         \"$(cmd settings get system user_rotation 2>/dev/null)\" \
+         \"$(cmd settings get system accelerometer_rotation 2>/dev/null)\" \
+         \"$(dumpsys window displays 2>/dev/null | grep -E 'cur=|mCurrentRotation=|mUserRotationMode=|mFixedToUserRotation=' | tr '\\n' ' ')\"",
+    );
+    eval_rotation_hardening(&raw)
 }
 
 pub(super) fn check_display_and_systemui(
@@ -473,10 +453,11 @@ pub(super) fn check_display_and_systemui(
     );
 
     let basic_raw = validator.shell(
-        "printf 'density=%s\\nbootanim=%s\\ndef_rot=%s\\nconsole_bt=%s\\nhome=%s\\nqs_tiles=%s\\nmic_dot=%s\\n' \
+        "printf 'density=%s\\nbootanim=%s\\ndef_rot=%s\\ndef_accel=%s\\nconsole_bt=%s\\nhome=%s\\nqs_tiles=%s\\nmic_dot=%s\\n' \
          \"$(getprop ro.sf.lcd_density)\" \
          \"$(getprop ro.bootanim.set_orientation_logical_0)\" \
          \"$(cmd overlay lookup com.android.providers.settings com.android.providers.settings:integer/def_user_rotation 2>/dev/null)\" \
+         \"$(cmd overlay lookup com.android.providers.settings com.android.providers.settings:bool/def_accelerometer_rotation 2>/dev/null)\" \
          \"$(getprop ro.boottime.console)\" \
          \"$(cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1)\" \
          \"$(cmd settings get secure sysui_qs_tiles 2>/dev/null)\" \
@@ -486,15 +467,18 @@ pub(super) fn check_display_and_systemui(
     let density = kv_str(&basic_kv, "density", "");
     let bootanim = kv_str(&basic_kv, "bootanim", "");
     let def_rot = kv_str(&basic_kv, "def_rot", "");
+    let def_accel = kv_str(&basic_kv, "def_accel", "");
     let console_bt = kv_str(&basic_kv, "console_bt", "<missing>");
     let home_act = kv_str(&basic_kv, "home", "");
     let qs_tiles = kv_str(&basic_kv, "qs_tiles", "");
     let mic_dot = kv_str(&basic_kv, "mic_dot", "");
 
     validator.check(
-        "LCD density (280), bootanim ORIENTATION_90 & SettingsProvider def_user_rotation (1)",
-        density == "280" && bootanim == "ORIENTATION_90" && def_rot == "1",
-        &format!("density: {density}, bootanim: {bootanim}, def_user_rotation: {def_rot}"),
+        "LCD density (280), bootanim ORIENTATION_90 & SettingsProvider defaults (rot=1, accel=false)",
+        density == "280" && bootanim == "ORIENTATION_90" && def_rot == "1" && def_accel == "false",
+        &format!(
+            "density: {density}, bootanim: {bootanim}, def_user_rotation: {def_rot}, def_accelerometer_rotation: {def_accel}"
+        ),
     );
 
     if let Some(extra_checks) = profile.display.extra_checks {
@@ -578,7 +562,7 @@ printf 'orig_setting=%s\norig_bl=%s\nmax_bl=%s\nmin_bl=%s\nrestored_setting=%s\n
     );
     check_eval(
         validator,
-        "Landscape lock hardened against rotation changes (DisplayRotation)",
+        "Landscape lock configured via display_settings.xml (mFixedToUserRotation=true)",
         test_rotation_hardening(validator),
     );
 

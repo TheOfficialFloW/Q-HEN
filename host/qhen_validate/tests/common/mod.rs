@@ -339,7 +339,7 @@ impl ValidatorTransport for MockShell {
             );
         }
         if cmd.contains("def_user_rotation") {
-            return "density=280\nbootanim=ORIENTATION_90\ndef_rot=1\nconsole_bt=\n\
+            return "density=280\nbootanim=ORIENTATION_90\ndef_rot=1\ndef_accel=false\nconsole_bt=\n\
                     home=com.android.launcher3/.uioverrides.QuickstepLauncher\n\
                     qs_tiles=internet,bt,custom(com.qhen/.PsLinkTileService),custom(com.qhen/.LightBarTileService),dnd\n\
                     mic_dot=null"
@@ -350,19 +350,18 @@ impl ValidatorTransport for MockShell {
                     restored_setting=100\nrestored_bl=1603"
                 .to_owned();
         }
-        if cmd.contains("user_rotation 0")
-            || cmd.contains("user-rotation free")
-            || cmd.starts_with("dumpsys window displays")
-        {
-            return "cur=1920x1080 mCurrentRotation=ROTATION_90 \
-                    mUserRotationMode=USER_ROTATION_LOCKED mUserRotation=ROTATION_90"
+        if cmd.contains("cfg_fixed=%s") {
+            return "cfg_fixed=3\nuser_rot=1\naccel_rot=0\n\
+                    wm_disp=cur=1920x1080 mCurrentRotation=ROTATION_90 \
+                    mUserRotationMode=USER_ROTATION_LOCKED mUserRotation=ROTATION_90 \
+                    mFixedToUserRotation=true"
                 .to_owned();
         }
-        if cmd == "cmd settings get system user_rotation" {
-            return "1".to_owned();
-        }
-        if cmd == "cmd settings get system accelerometer_rotation" {
-            return "0".to_owned();
+        if cmd.starts_with("dumpsys window displays") {
+            return "cur=1920x1080 mCurrentRotation=ROTATION_90 \
+                    mUserRotationMode=USER_ROTATION_LOCKED mUserRotation=ROTATION_90 \
+                    mFixedToUserRotation=true"
+                .to_owned();
         }
         if cmd.contains("QS_TILE_PREFERENCES") {
             return "resolved=com.qhen/.QsTilePreferencesActivity\n\

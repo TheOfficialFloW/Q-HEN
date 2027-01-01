@@ -15,13 +15,14 @@ use roxmltree::{Document, Node};
 use crate::firmware::FirmwareSource;
 use crate::gsi::config::{
     BUILD_PROP_OVERRIDES, COMMENTED_PLAT_PROPERTY_KEYS, QHEN_PROPERTY_CONTEXTS,
-    QHEN_PROPERTY_CONTEXTS_MARKER, QHEN_SEPOLICY_CIL, QHEN_SEPOLICY_MARKER, normalize_lf,
+    QHEN_PROPERTY_CONTEXTS_MARKER, QHEN_SEPOLICY_CIL, QHEN_SEPOLICY_MARKER, QHEN_VERSION,
+    normalize_lf,
 };
 use crate::ota::patch::{ADB_SEPOLICY_MARKER, patch_adb_sepolicy_cil_text};
 use crate::ota::zip_sign::decode_pem_der;
 
 const AB_OTA_PARTITIONS_KEY: &str = "ro.product.ab_ota_partitions";
-// Preserve the GSI's own ro.build.display.id; copy only the stock security patch level.
+// Copy stock security patch level into GSI build.prop files.
 const COPIED_FIRMWARE_PROP_KEYS: &[&str] = &["ro.build.version.security_patch"];
 const INIT_CONSOLE_TRIGGER: &str = "on init && property:ro.debuggable=1\n    start console\n";
 const INIT_CONSOLE_DISABLED: &str = concat!(
@@ -296,14 +297,31 @@ pub fn patch_usb_audio_policy_config_xml(original: &str) -> Result<String> {
 /// Non-overlapping replacement of a byte range within an XML source buffer.
 pub(crate) type ByteEdit = (Range<usize>, Vec<u8>);
 
-/// Collects the required stock security patch level from system/build.prop together with the
-/// target profile's ro.product.ab_ota_partitions value for propagation into GSI build.prop files.
+/// Extracts the leading base firmware version from stock ro.build.display.id
+/// (e.g. "8.0.0-20261105.r1-relkey-pplexretail-rel" -> "8.0.0").
+pub fn extract_firmware_version_label(display_id: &str) -> &str {
+    let trimmed = display_id.trim();
+    let without_prefix = trimmed.strip_prefix("sp_").unwrap_or(trimmed);
+    without_prefix.split('-').next().unwrap_or(without_prefix)
+}
+
+/// Formats the user-visible ro.build.display.id shown under Settings -> About phone -> Build number
+/// (e.g. "8.0.0 Q-HEN 1.0").
+pub fn format_qhen_display_id(fw_display_id: &str, qhen_version: &str) -> String {
+    let fw_version = extract_firmware_version_label(fw_display_id);
+    let version = qhen_version.trim();
+    format!("{fw_version} Q-HEN {version}")
+}
+
+/// Collects the required stock security patch level and display ID from system/build.prop together
+/// with the target profile's ro.product.ab_ota_partitions value for propagation into GSI
+/// build.prop files.
 pub fn parse_firmware_build_props(
     firmware_dir: &Path,
     ab_ota_partitions: &str,
 ) -> Result<Vec<(String, String)>> {
     let system_props = FirmwareSource::new(firmware_dir).read_system_build_props();
-    let mut collected = Vec::with_capacity(COPIED_FIRMWARE_PROP_KEYS.len() + 1);
+    let mut collected = Vec::with_capacity(COPIED_FIRMWARE_PROP_KEYS.len() + 3);
     for &key in COPIED_FIRMWARE_PROP_KEYS {
         let value = system_props
             .get(key)
@@ -320,14 +338,23 @@ pub fn parse_firmware_build_props(
         AB_OTA_PARTITIONS_KEY.to_owned(),
         ab_ota_partitions.to_owned(),
     ));
-    // Expose stock ro.build.display.id as ro.build.display.fw for patched Sony APKs without
-    // overriding GSI's own ro.build.display.id.
-    if let Some(display_id) = system_props
+    let display_id = system_props
         .get("ro.build.display.id")
-        .filter(|val| !val.trim().is_empty())
-    {
-        collected.push(("ro.build.display.fw".to_owned(), display_id.clone()));
-    }
+        .map(|val| val.trim())
+        .filter(|val| !val.is_empty())
+        .with_context(|| {
+            format!(
+                "Stock firmware system/build.prop in {} is missing required ro.build.display.id",
+                firmware_dir.display()
+            )
+        })?;
+    // Expose full stock ro.build.display.id as ro.build.display.fw for patched Sony APKs and set
+    // GSI's ro.build.display.id to "<fw_version> Q-HEN <qhen_version>" for Settings -> About phone.
+    collected.push(("ro.build.display.fw".to_owned(), display_id.to_owned()));
+    collected.push((
+        "ro.build.display.id".to_owned(),
+        format_qhen_display_id(display_id, QHEN_VERSION),
+    ));
     Ok(collected)
 }
 
@@ -971,7 +998,10 @@ pub fn merge_plat_mac_permissions_xml(
         }
     }
 
-    if !cert_hex.is_empty() && !packages.is_empty() && existing_sigs.insert(cert_hex.as_bytes().to_vec()) {
+    if !cert_hex.is_empty()
+        && !packages.is_empty()
+        && existing_sigs.insert(cert_hex.as_bytes().to_vec())
+    {
         let mut block = format!("<signer signature=\"{cert_hex}\">");
         for pkg in packages {
             block.push_str(&format!(
@@ -985,7 +1015,10 @@ pub fn merge_plat_mac_permissions_xml(
     if inserted.is_empty() {
         return Ok(gsi_mac.to_vec());
     }
-    Ok(apply_byte_edits(gsi_mac, vec![(insert_pos..insert_pos, inserted)]))
+    Ok(apply_byte_edits(
+        gsi_mac,
+        vec![(insert_pos..insert_pos, inserted)],
+    ))
 }
 
 /// Appends Sony SST and PSColorEmoji font families to /system/etc/fonts.xml if not already present.
@@ -996,7 +1029,8 @@ pub fn patch_fonts_xml_text(original: &str) -> Result<String> {
     let pos = original
         .rfind("</familyset>")
         .context("/system/etc/fonts.xml is missing closing </familyset>")?;
-    let mut out = String::with_capacity(original.len() + super::config::SONY_FONTS_SNIPPET_XML.len());
+    let mut out =
+        String::with_capacity(original.len() + super::config::SONY_FONTS_SNIPPET_XML.len());
     out.push_str(&original[..pos]);
     out.push_str(super::config::SONY_FONTS_SNIPPET_XML);
     out.push_str(&original[pos..]);

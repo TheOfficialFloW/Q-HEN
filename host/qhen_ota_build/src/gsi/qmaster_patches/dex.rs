@@ -14,8 +14,6 @@ pub(super) const DEX_CODE_INSNS_OFFSET: usize = 16;
 pub(super) const DALVIK_NOP_3_UNITS: [u8; 6] = [0u8; 6];
 
 pub(super) const DALVIK_OP_MOVE: u16 = 0x01;
-pub(super) const DALVIK_OP_MOVE_FROM16: u16 = 0x02;
-pub(super) const DALVIK_OP_MOVE_OBJ_FROM16: u16 = 0x08;
 pub(super) const DALVIK_OP_RETURN_WIDE: u16 = 0x10;
 pub(super) const DALVIK_OP_CONST_16_V1: u16 = 0x0113;
 pub(super) const DALVIK_OP_CONST_31I: u16 = 0x14;
@@ -30,16 +28,13 @@ pub(super) const DALVIK_OP_IF_EQ: u16 = 0x32;
 pub(super) const DALVIK_OP_IF_LT: u16 = 0x34;
 pub(super) const DALVIK_OP_IF_GE: u16 = 0x35;
 pub(super) const DALVIK_OP_AGET: u16 = 0x44;
-pub(super) const DALVIK_OP_AGET_BOOLEAN: u16 = 0x47;
 pub(super) const DALVIK_OP_APUT: u16 = 0x4B;
-pub(super) const DALVIK_OP_SGET_BOOLEAN: u16 = 0x63;
 pub(super) const DALVIK_OP_INVOKE_VIRTUAL_2: u16 = 0x206E;
 pub(super) const DALVIK_OP_INVOKE_SUPER_2: u16 = 0x206F;
 pub(super) const DALVIK_OP_INVOKE_DIRECT: u16 = 0x70;
 pub(super) const DALVIK_OP_INVOKE_DIRECT_1: u16 = 0x1070;
 pub(super) const DALVIK_OP_INVOKE_STATIC: u16 = 0x71;
 pub(super) const DALVIK_OP_INVOKE_STATIC_2: u16 = 0x2071;
-pub(super) const DALVIK_OP_INVOKE_STATIC_4: u16 = 0x4071;
 pub(super) const DALVIK_OP_INVOKE_INTERFACE_1: u16 = 0x1072;
 pub(super) const DALVIK_OP_INVOKE_DIRECT_RANGE: u16 = 0x76;
 pub(super) const DALVIK_OP_AND_INT_2ADDR: u16 = 0xB5;
@@ -198,7 +193,9 @@ pub fn parse_dex_tables(dex: &[u8]) -> Result<DexTables> {
                 let name_idx = read_u32(dex, meth_off + (meth_idx as usize) * 8 + 4)? as usize;
                 let name = strings
                     .get(name_idx)
-                    .with_context(|| format!("DEX encoded_method name_idx {name_idx} out of bounds"))?
+                    .with_context(|| {
+                        format!("DEX encoded_method name_idx {name_idx} out of bounds")
+                    })?
                     .clone();
                 let mid = u16::try_from(meth_idx).context("DEX method_idx exceeds u16 range")?;
                 mlist.push(DexMethodEntry {
@@ -254,7 +251,8 @@ impl DexTables {
     }
 
     pub(super) fn first_method_id(&self, cls: &str, name: &str) -> Option<u16> {
-        self.method_ids(cls, name).and_then(|list| list.first().copied())
+        self.method_ids(cls, name)
+            .and_then(|list| list.first().copied())
     }
 
     pub(super) fn method_id_set(&self, cls: &str, name: &str) -> HashSet<u16> {
@@ -282,7 +280,10 @@ impl DexTables {
     ) -> Result<bool> {
         let (actual_ret, actual_params) = get_method_signature(dex, &self.types, method_idx)?;
         Ok(actual_ret == ret_type
-            && actual_params.iter().map(String::as_str).eq(params.iter().copied()))
+            && actual_params
+                .iter()
+                .map(String::as_str)
+                .eq(params.iter().copied()))
     }
 }
 
@@ -343,11 +344,17 @@ impl<'a> DexLookup<'a> {
     }
 
     pub(super) fn field(&self, cls: &str, name: &str, ty: &str) -> Result<Option<u16>> {
-        Ok(self.find_fields(Some(cls), Some(name), Some(ty))?.into_iter().next())
+        Ok(self
+            .find_fields(Some(cls), Some(name), Some(ty))?
+            .into_iter()
+            .next())
     }
 
     pub(super) fn field_named(&self, cls: &str, name: &str) -> Result<Option<u16>> {
-        Ok(self.find_fields(Some(cls), Some(name), None)?.into_iter().next())
+        Ok(self
+            .find_fields(Some(cls), Some(name), None)?
+            .into_iter()
+            .next())
     }
 
     pub(super) fn req_field(&self, cls: &str, name: &str, ty: &str) -> Result<u16> {
@@ -370,19 +377,40 @@ impl<'a> DexLookup<'a> {
         Ok(matched)
     }
 
-    pub(super) fn method(&self, cls: &str, name: &str, ret: &str, params: &[&str]) -> Result<Option<u16>> {
+    pub(super) fn method(
+        &self,
+        cls: &str,
+        name: &str,
+        ret: &str,
+        params: &[&str],
+    ) -> Result<Option<u16>> {
         let Some(mids) = self.tables.method_ids(cls, name) else {
             return Ok(None);
         };
-        Ok(self.filter_method_sig(mids, ret, params)?.into_iter().next())
+        Ok(self
+            .filter_method_sig(mids, ret, params)?
+            .into_iter()
+            .next())
     }
 
-    pub(super) fn req_method(&self, cls: &str, name: &str, ret: &str, params: &[&str]) -> Result<u16> {
+    pub(super) fn req_method(
+        &self,
+        cls: &str,
+        name: &str,
+        ret: &str,
+        params: &[&str],
+    ) -> Result<u16> {
         self.method(cls, name, ret, params)?
             .with_context(|| format!("Missing {cls}.{name}"))
     }
 
-    pub(super) fn unique_method(&self, cls: &str, name: &str, ret: &str, params: &[&str]) -> Result<u16> {
+    pub(super) fn unique_method(
+        &self,
+        cls: &str,
+        name: &str,
+        ret: &str,
+        params: &[&str],
+    ) -> Result<u16> {
         let mids = self
             .tables
             .method_ids(cls, name)
@@ -514,9 +542,9 @@ pub(super) fn get_method_signature(
             param_types.push(param_type.clone());
         }
     }
-    let ret_type = types
-        .get(ret_type_idx)
-        .with_context(|| format!("DEX proto {proto_idx} return type {ret_type_idx} out of bounds"))?;
+    let ret_type = types.get(ret_type_idx).with_context(|| {
+        format!("DEX proto {proto_idx} return type {ret_type_idx} out of bounds")
+    })?;
     Ok((ret_type.clone(), param_types))
 }
 
@@ -571,11 +599,21 @@ pub fn read_i32_unit(dex: &[u8], insns_off: usize, unit_idx: usize) -> Result<i3
     read_i32(dex, insns_off + unit_idx * 2)
 }
 
-pub(super) fn write_u16_unit(dex: &mut [u8], insns_off: usize, unit_idx: usize, val: u16) -> Result<()> {
+pub(super) fn write_u16_unit(
+    dex: &mut [u8],
+    insns_off: usize,
+    unit_idx: usize,
+    val: u16,
+) -> Result<()> {
     write_u16(dex, insns_off + unit_idx * 2, val)
 }
 
-pub(super) fn write_i32_unit(dex: &mut [u8], insns_off: usize, unit_idx: usize, val: i32) -> Result<()> {
+pub(super) fn write_i32_unit(
+    dex: &mut [u8],
+    insns_off: usize,
+    unit_idx: usize,
+    val: i32,
+) -> Result<()> {
     write_u32(dex, insns_off + unit_idx * 2, val as u32)
 }
 
@@ -632,7 +670,11 @@ pub(super) fn nop_invoke3_in_range(
     align_to_start: bool,
 ) -> usize {
     let mut patched = 0usize;
-    let step = if align_to_start { 2 } else { DALVIK_NOP_3_UNITS.len() };
+    let step = if align_to_start {
+        2
+    } else {
+        DALVIK_NOP_3_UNITS.len()
+    };
     for &mid in mids {
         let mut pat = [0u8; 4];
         pat[0..2].copy_from_slice(&opcode.to_le_bytes());
@@ -755,8 +797,17 @@ pub(super) fn dalvik_insn_units(dex: &[u8], insns_off: usize, unit_idx: usize) -
         | 0x44..=0x6D
         | 0x90..=0xAF
         | 0xD0..=0xE2 => 2,
-        0x03 | 0x06 | 0x09 | 0x14 | 0x17 | 0x1B | 0x24..=0x26 | 0x2A..=0x2C | 0x6E..=0x72
-        | 0x74..=0x78 | 0xFE => 3,
+        0x03
+        | 0x06
+        | 0x09
+        | 0x14
+        | 0x17
+        | 0x1B
+        | 0x24..=0x26
+        | 0x2A..=0x2C
+        | 0x6E..=0x72
+        | 0x74..=0x78
+        | 0xFE => 3,
         0xFA..=0xFD => 4,
         0x18 => 5,
         _ => bail!("Unsupported Dalvik opcode 0x{opcode:02x}"),

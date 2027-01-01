@@ -14,6 +14,12 @@ use qhen_ota_build::gsi::dex_patches::services::{
     USB_DENYLIST_FLAG_OUTPUT, USB_DS4_V1_PID, USB_DS4_V2_PID, USB_DUALSENSE_PID, USB_PSLINK_PID,
     USB_SONY_VID, patch_usb_alsa_is_device_denylisted_code, validate_usb_alsa_clinit_insns,
 };
+use qhen_ota_build::gsi::qmaster_patches::{
+    DALVIK_OP_CONST_4, DALVIK_OP_IF_EQZ, DALVIK_OP_IGET_OBJECT, DALVIK_OP_INVOKE_VIRTUAL,
+    DALVIK_OP_INVOKE_VIRTUAL_1, DALVIK_OP_IPUT_OBJECT, DALVIK_OP_RETURN_VOID, parse_dex_tables,
+    patch_qmaster_react_teardown_in_dex, patch_system_display_remove_listeners_in_dex,
+    read_u16_unit,
+};
 use zip::ZipArchive;
 
 // ART v015 profile and DEX header layout constants for synthetic test fixtures.
@@ -371,4 +377,637 @@ fn usb_alsa_is_device_denylisted_patches_and_evaluates_all_cases() {
             patch_usb_alsa_is_device_denylisted_code(&mut bad, code_off, denylist_fid).is_err()
         );
     }
+}
+
+struct MiniDexBuilder {
+    strings: Vec<String>,
+    types: Vec<u32>,
+    protos: Vec<(u32, u32, Vec<u32>)>,
+    fields: Vec<(u16, u16, u32)>,
+    methods: Vec<(u16, u16, u32)>,
+    classes: Vec<MiniDexClass>,
+}
+
+struct MiniDexClass {
+    class_type: u16,
+    super_type: u16,
+    instance_fields: Vec<(u16, u32)>,
+    direct_methods: Vec<(u16, u32, Vec<u8>)>,
+    virtual_methods: Vec<(u16, u32, Vec<u8>)>,
+}
+
+impl MiniDexBuilder {
+    fn new() -> Self {
+        Self {
+            strings: Vec::new(),
+            types: Vec::new(),
+            protos: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            classes: Vec::new(),
+        }
+    }
+
+    fn add_string(&mut self, text: &str) -> u32 {
+        if let Some(pos) = self.strings.iter().position(|item| item == text) {
+            return pos as u32;
+        }
+        let idx = self.strings.len() as u32;
+        self.strings.push(text.to_owned());
+        idx
+    }
+
+    fn add_type(&mut self, desc: &str) -> u16 {
+        let str_idx = self.add_string(desc);
+        if let Some(pos) = self.types.iter().position(|&sid| sid == str_idx) {
+            return pos as u16;
+        }
+        let idx = self.types.len() as u16;
+        self.types.push(str_idx);
+        idx
+    }
+
+    fn add_proto(&mut self, ret: &str, params: &[&str]) -> u16 {
+        let shorty = self.add_string("V");
+        let ret_type = u32::from(self.add_type(ret));
+        let param_types: Vec<u32> = params
+            .iter()
+            .map(|param| u32::from(self.add_type(param)))
+            .collect();
+        if let Some(pos) = self
+            .protos
+            .iter()
+            .position(|p| p.1 == ret_type && p.2 == param_types)
+        {
+            return pos as u16;
+        }
+        let idx = self.protos.len() as u16;
+        self.protos.push((shorty, ret_type, param_types));
+        idx
+    }
+
+    fn add_field(&mut self, owner: &str, name: &str, ty: &str) -> u16 {
+        let cls = self.add_type(owner);
+        let field_ty = self.add_type(ty);
+        let name_sid = self.add_string(name);
+        let idx = self.fields.len() as u16;
+        self.fields.push((cls, field_ty, name_sid));
+        idx
+    }
+
+    fn add_method(&mut self, owner: &str, name: &str, ret: &str, params: &[&str]) -> u16 {
+        let cls = self.add_type(owner);
+        let proto = self.add_proto(ret, params);
+        let name_sid = self.add_string(name);
+        let idx = self.methods.len() as u16;
+        self.methods.push((cls, proto, name_sid));
+        idx
+    }
+
+    fn write_uleb128(out: &mut Vec<u8>, mut val: u32) {
+        loop {
+            let mut byte = (val & 0x7F) as u8;
+            val >>= 7;
+            if val != 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if val == 0 {
+                break;
+            }
+        }
+    }
+
+    fn build(self) -> Vec<u8> {
+        let str_ids_off = 0x70usize;
+        let type_ids_off = str_ids_off + self.strings.len() * 4;
+        let proto_ids_off = type_ids_off + self.types.len() * 4;
+        let field_ids_off = proto_ids_off + self.protos.len() * 12;
+        let method_ids_off = field_ids_off + self.fields.len() * 8;
+        let class_defs_off = method_ids_off + self.methods.len() * 8;
+        let data_start = class_defs_off + self.classes.len() * 32;
+
+        let mut dex = vec![0u8; data_start];
+        dex[..8].copy_from_slice(b"dex\n039\x00");
+        dex[0x20..0x24].copy_from_slice(&0x70u32.to_le_bytes());
+        dex[0x24..0x28].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+        dex[0x38..0x3C].copy_from_slice(&(self.strings.len() as u32).to_le_bytes());
+        dex[0x3C..0x40].copy_from_slice(&(str_ids_off as u32).to_le_bytes());
+        dex[0x40..0x44].copy_from_slice(&(self.types.len() as u32).to_le_bytes());
+        dex[0x44..0x48].copy_from_slice(&(type_ids_off as u32).to_le_bytes());
+        dex[0x48..0x4C].copy_from_slice(&(self.protos.len() as u32).to_le_bytes());
+        dex[0x4C..0x50].copy_from_slice(&(proto_ids_off as u32).to_le_bytes());
+        dex[0x50..0x54].copy_from_slice(&(self.fields.len() as u32).to_le_bytes());
+        dex[0x54..0x58].copy_from_slice(&(field_ids_off as u32).to_le_bytes());
+        dex[0x58..0x5C].copy_from_slice(&(self.methods.len() as u32).to_le_bytes());
+        dex[0x5C..0x60].copy_from_slice(&(method_ids_off as u32).to_le_bytes());
+        dex[0x60..0x64].copy_from_slice(&(self.classes.len() as u32).to_le_bytes());
+        dex[0x64..0x68].copy_from_slice(&(class_defs_off as u32).to_le_bytes());
+        dex[0x6C..0x70].copy_from_slice(&(data_start as u32).to_le_bytes());
+
+        for (idx, text) in self.strings.iter().enumerate() {
+            let off = dex.len() as u32;
+            let entry = str_ids_off + idx * 4;
+            dex[entry..entry + 4].copy_from_slice(&off.to_le_bytes());
+            Self::write_uleb128(&mut dex, text.chars().count() as u32);
+            dex.extend_from_slice(text.as_bytes());
+            dex.push(0);
+        }
+
+        for (idx, &sid) in self.types.iter().enumerate() {
+            let entry = type_ids_off + idx * 4;
+            dex[entry..entry + 4].copy_from_slice(&sid.to_le_bytes());
+        }
+
+        for (idx, (shorty, ret_ty, params)) in self.protos.iter().enumerate() {
+            let params_off = if params.is_empty() {
+                0u32
+            } else {
+                while (dex.len() & 3) != 0 {
+                    dex.push(0);
+                }
+                let off = dex.len() as u32;
+                dex.extend_from_slice(&(params.len() as u32).to_le_bytes());
+                for &param_ty in params {
+                    dex.extend_from_slice(&(param_ty as u16).to_le_bytes());
+                }
+                off
+            };
+            let entry = proto_ids_off + idx * 12;
+            dex[entry..entry + 4].copy_from_slice(&shorty.to_le_bytes());
+            dex[entry + 4..entry + 8].copy_from_slice(&ret_ty.to_le_bytes());
+            dex[entry + 8..entry + 12].copy_from_slice(&params_off.to_le_bytes());
+        }
+
+        for (idx, &(cls, ty, name)) in self.fields.iter().enumerate() {
+            let entry = field_ids_off + idx * 8;
+            dex[entry..entry + 2].copy_from_slice(&cls.to_le_bytes());
+            dex[entry + 2..entry + 4].copy_from_slice(&ty.to_le_bytes());
+            dex[entry + 4..entry + 8].copy_from_slice(&name.to_le_bytes());
+        }
+
+        for (idx, &(cls, proto, name)) in self.methods.iter().enumerate() {
+            let entry = method_ids_off + idx * 8;
+            dex[entry..entry + 2].copy_from_slice(&cls.to_le_bytes());
+            dex[entry + 2..entry + 4].copy_from_slice(&proto.to_le_bytes());
+            dex[entry + 4..entry + 8].copy_from_slice(&name.to_le_bytes());
+        }
+
+        for (idx, cls) in self.classes.iter().enumerate() {
+            let mut direct_offs = Vec::with_capacity(cls.direct_methods.len());
+            for (_, _, code_bytes) in &cls.direct_methods {
+                while (dex.len() & 3) != 0 {
+                    dex.push(0);
+                }
+                let off = dex.len() as u32;
+                // Strip the 4-byte leading pad produced by make_code_item().
+                dex.extend_from_slice(&code_bytes[4..]);
+                direct_offs.push(off);
+            }
+            let mut virt_offs = Vec::with_capacity(cls.virtual_methods.len());
+            for (_, _, code_bytes) in &cls.virtual_methods {
+                while (dex.len() & 3) != 0 {
+                    dex.push(0);
+                }
+                let off = dex.len() as u32;
+                dex.extend_from_slice(&code_bytes[4..]);
+                virt_offs.push(off);
+            }
+
+            let class_data_off = dex.len() as u32;
+            Self::write_uleb128(&mut dex, 0);
+            Self::write_uleb128(&mut dex, cls.instance_fields.len() as u32);
+            Self::write_uleb128(&mut dex, cls.direct_methods.len() as u32);
+            Self::write_uleb128(&mut dex, cls.virtual_methods.len() as u32);
+
+            let mut sorted_fields = cls.instance_fields.clone();
+            sorted_fields.sort_by_key(|&(fid, _)| fid);
+            let mut prev_fid = 0u32;
+            for &(fid, flags) in &sorted_fields {
+                let diff = u32::from(fid) - prev_fid;
+                prev_fid = u32::from(fid);
+                Self::write_uleb128(&mut dex, diff);
+                Self::write_uleb128(&mut dex, flags);
+            }
+
+            let mut prev_mid = 0u32;
+            for ((mid, flags, _), code_off) in cls.direct_methods.iter().zip(direct_offs) {
+                let diff = u32::from(*mid) - prev_mid;
+                prev_mid = u32::from(*mid);
+                Self::write_uleb128(&mut dex, diff);
+                Self::write_uleb128(&mut dex, *flags);
+                Self::write_uleb128(&mut dex, code_off);
+            }
+            prev_mid = 0;
+            for ((mid, flags, _), code_off) in cls.virtual_methods.iter().zip(virt_offs) {
+                let diff = u32::from(*mid) - prev_mid;
+                prev_mid = u32::from(*mid);
+                Self::write_uleb128(&mut dex, diff);
+                Self::write_uleb128(&mut dex, *flags);
+                Self::write_uleb128(&mut dex, code_off);
+            }
+
+            let def_entry = class_defs_off + idx * 32;
+            dex[def_entry..def_entry + 4].copy_from_slice(&u32::from(cls.class_type).to_le_bytes());
+            dex[def_entry + 8..def_entry + 12]
+                .copy_from_slice(&u32::from(cls.super_type).to_le_bytes());
+            dex[def_entry + 24..def_entry + 28].copy_from_slice(&class_data_off.to_le_bytes());
+        }
+
+        let file_size = dex.len() as u32;
+        dex[0x20..0x24].copy_from_slice(&file_size.to_le_bytes());
+        let data_size = (dex.len() - data_start) as u32;
+        dex[0x68..0x6C].copy_from_slice(&data_size.to_le_bytes());
+        dex
+    }
+}
+
+#[test]
+fn qmaster_react_teardown_patches_delegate_and_instance_manager_idempotently() {
+    let mut builder = MiniDexBuilder::new();
+    let obj_ty = builder.add_type("Ljava/lang/Object;");
+    let delegate_ty = builder.add_type("Lcom/facebook/react/w;");
+    let host_ty = builder.add_type("Lcom/facebook/react/K;");
+    let mgr_ty = builder.add_type("Lcom/facebook/react/G;");
+
+    let host_fid = builder.add_field("Lcom/facebook/react/w;", "f", "Lcom/facebook/react/K;");
+    let delegate_act_fid =
+        builder.add_field("Lcom/facebook/react/w;", "a", "Landroid/app/Activity;");
+    let launch_opts_fid = builder.add_field("Lcom/facebook/react/w;", "d", "Landroid/os/Bundle;");
+    let mgr_fid = builder.add_field("Lcom/facebook/react/K;", "b", "Lcom/facebook/react/G;");
+    let cur_ctx_fid = builder.add_field(
+        "Lcom/facebook/react/G;",
+        "p",
+        "Lcom/facebook/react/bridge/ReactContext;",
+    );
+    let cur_act_fid = builder.add_field("Lcom/facebook/react/G;", "s", "Landroid/app/Activity;");
+
+    let assert_ui_mid = builder.add_method(
+        "Lcom/facebook/react/bridge/UiThreadUtil;",
+        "assertOnUiThread",
+        "V",
+        &[],
+    );
+    let get_mgr_mid =
+        builder.add_method("Lcom/facebook/react/K;", "o", "Lcom/facebook/react/G;", &[]);
+    let move_before_create_mid = builder.add_method("Lcom/facebook/react/G;", "U", "V", &[]);
+    let teardown_ctx_mid = builder.add_method(
+        "Lcom/facebook/react/G;",
+        "t0",
+        "V",
+        &["Lcom/facebook/react/bridge/ReactContext;"],
+    );
+    let mgr_destroy_noarg_mid = builder.add_method("Lcom/facebook/react/G;", "a0", "V", &[]);
+    let mgr_destroy_act_mid = builder.add_method(
+        "Lcom/facebook/react/G;",
+        "b0",
+        "V",
+        &["Landroid/app/Activity;"],
+    );
+    let create_root_mid =
+        builder.add_method("Lcom/facebook/react/w;", "a", "Lcom/facebook/react/S;", &[]);
+    let unload_app_mid = builder.add_method("Lcom/facebook/react/w;", "s", "V", &[]);
+    let delegate_destroy_mid = builder.add_method("Lcom/facebook/react/w;", "k", "V", &[]);
+    let delegate_load_mid =
+        builder.add_method("Lcom/facebook/react/w;", "g", "V", &["Ljava/lang/String;"]);
+    let start_app_mid = builder.add_method(
+        "Lcom/facebook/react/S;",
+        "u",
+        "V",
+        &[
+            "Lcom/facebook/react/G;",
+            "Ljava/lang/String;",
+            "Landroid/os/Bundle;",
+        ],
+    );
+    let marker_sid = builder.add_string("ReactInstanceManager.tearDownReactContext()") as u16;
+
+    let teardown_code = make_code_item(5, 2, 3, 0, 0, &[0x001A, marker_sid, DALVIK_OP_RETURN_VOID]);
+    let mut noarg_insns = vec![OP_NOP; 24];
+    noarg_insns[0x0D] = 0x1070; // invoke-direct {v2}, G.U()
+    noarg_insns[0x0E] = move_before_create_mid;
+    noarg_insns[0x0F] = 0x0002;
+    noarg_insns[23] = DALVIK_OP_RETURN_VOID;
+    let noarg_code = make_code_item(3, 1, 2, 0, 0, &noarg_insns);
+
+    let act_destroy_code = make_code_item(
+        3,
+        2,
+        1,
+        0,
+        0,
+        &[
+            DALVIK_OP_INVOKE_VIRTUAL_1,
+            mgr_destroy_noarg_mid,
+            0x0001,
+            DALVIK_OP_RETURN_VOID,
+        ],
+    );
+
+    let mut delegate_insns = vec![OP_NOP; 41];
+    delegate_insns[0] = DALVIK_OP_INVOKE_VIRTUAL_1;
+    delegate_insns[1] = unload_app_mid;
+    delegate_insns[2] = 0x0001;
+    delegate_insns[0x25] = DALVIK_OP_INVOKE_VIRTUAL;
+    delegate_insns[0x26] = mgr_destroy_act_mid;
+    delegate_insns[0x27] = 0x0010;
+    delegate_insns[40] = DALVIK_OP_RETURN_VOID;
+    let delegate_code = make_code_item(2, 1, 2, 0, 0, &delegate_insns);
+
+    let mut load_insns = vec![OP_NOP; 60];
+    load_insns[0x1B] = 0x1828; // goto +24 (-> 0x33)
+    load_insns[0x1C] = DALVIK_OP_IGET_OBJECT | (3 << 12);
+    load_insns[0x1D] = host_fid;
+    load_insns[0x1E] = 0x0039; // if-nez v0
+    load_insns[0x1F] = 22;
+    load_insns[0x20] = DALVIK_OP_INVOKE_VIRTUAL_1;
+    load_insns[0x21] = create_root_mid;
+    load_insns[0x22] = 0x0003;
+    load_insns[0x26] = 0x1070;
+    load_insns[0x29] = 0x010C;
+    load_insns[0x2A] = DALVIK_OP_INVOKE_VIRTUAL_1;
+    load_insns[0x2B] = get_mgr_mid;
+    load_insns[0x2C] = 0x0001;
+    load_insns[0x2D] = 0x010C;
+    load_insns[0x2E] = DALVIK_OP_IGET_OBJECT | (3 << 8) | (3 << 12);
+    load_insns[0x2F] = launch_opts_fid;
+    load_insns[0x30] = DALVIK_OP_INVOKE_VIRTUAL | (4 << 12);
+    load_insns[0x31] = start_app_mid;
+    load_insns[0x32] = 0x3410;
+    load_insns[0x33] = DALVIK_OP_RETURN_VOID;
+    let load_code = make_code_item(5, 2, 4, 0, 0, &load_insns);
+
+    let get_mgr_code = make_code_item(2, 1, 1, 0, 0, &[0x0012, 0x0011]);
+    builder.classes.push(MiniDexClass {
+        class_type: host_ty,
+        super_type: obj_ty,
+        instance_fields: vec![(mgr_fid, 0x0002)],
+        direct_methods: Vec::new(),
+        virtual_methods: vec![(get_mgr_mid, 0x0001, get_mgr_code)],
+    });
+    builder.classes.push(MiniDexClass {
+        class_type: mgr_ty,
+        super_type: obj_ty,
+        instance_fields: vec![(cur_ctx_fid, 0x0002), (cur_act_fid, 0x0002)],
+        direct_methods: vec![(teardown_ctx_mid, 0x0002, teardown_code)],
+        virtual_methods: vec![
+            (mgr_destroy_noarg_mid, 0x0001, noarg_code),
+            (mgr_destroy_act_mid, 0x0001, act_destroy_code),
+        ],
+    });
+    let unload_code = make_code_item(1, 1, 0, 0, 0, &[DALVIK_OP_RETURN_VOID]);
+    let create_root_code = make_code_item(1, 1, 0, 0, 0, &[0x0012, 0x0011]);
+    builder.classes.push(MiniDexClass {
+        class_type: delegate_ty,
+        super_type: obj_ty,
+        instance_fields: vec![
+            (delegate_act_fid, 0x0012),
+            (launch_opts_fid, 0x0002),
+            (host_fid, 0x0002),
+        ],
+        direct_methods: Vec::new(),
+        virtual_methods: vec![
+            (create_root_mid, 0x0004, create_root_code),
+            (unload_app_mid, 0x0001, unload_code),
+            (delegate_destroy_mid, 0x0001, delegate_code),
+            (delegate_load_mid, 0x0001, load_code),
+        ],
+    });
+
+    let mut dex = builder.build();
+    let tables = parse_dex_tables(&dex).unwrap();
+    assert!(patch_qmaster_react_teardown_in_dex(&mut dex, &tables).unwrap());
+
+    let after_first = dex.clone();
+    let tables_after = parse_dex_tables(&dex).unwrap();
+    assert!(patch_qmaster_react_teardown_in_dex(&mut dex, &tables_after).unwrap());
+    assert_eq!(dex, after_first);
+
+    // Verify ReactInstanceManager.onHostDestroy() bytecode.
+    let noarg_off = tables_after.class_methods["Lcom/facebook/react/G;"]
+        .iter()
+        .find(|entry| entry.method_idx == mgr_destroy_noarg_mid)
+        .unwrap()
+        .code_off;
+    let noarg_hdr = read_code_header(&dex, noarg_off).unwrap();
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 1).unwrap(),
+        assert_ui_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 4).unwrap(),
+        move_before_create_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 8).unwrap(),
+        cur_act_fid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 10).unwrap(),
+        cur_ctx_fid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 11).unwrap(),
+        DALVIK_OP_IF_EQZ | (1 << 8)
+    );
+    assert_eq!(read_u16_unit(&dex, noarg_hdr.insns_offset, 12).unwrap(), 5);
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 14).unwrap(),
+        teardown_ctx_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 17).unwrap(),
+        cur_ctx_fid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, noarg_hdr.insns_offset, 18).unwrap(),
+        DALVIK_OP_RETURN_VOID
+    );
+
+    // Verify ReactDelegate.onHostDestroy() bytecode and Activity ownership guard.
+    let del_off = tables_after.class_methods["Lcom/facebook/react/w;"]
+        .iter()
+        .find(|entry| entry.method_idx == delegate_destroy_mid)
+        .unwrap()
+        .code_off;
+    let del_hdr = read_code_header(&dex, del_off).unwrap();
+    assert_eq!(u16::from_le_bytes([dex[del_off], dex[del_off + 1]]), 4);
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 1).unwrap(),
+        unload_app_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 3).unwrap(),
+        DALVIK_OP_IGET_OBJECT | (3 << 12)
+    );
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 4).unwrap(),
+        host_fid
+    );
+    assert_eq!(read_u16_unit(&dex, del_hdr.insns_offset, 6).unwrap(), 18);
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 8).unwrap(),
+        mgr_fid
+    );
+    assert_eq!(read_u16_unit(&dex, del_hdr.insns_offset, 10).unwrap(), 14);
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 12).unwrap(),
+        cur_act_fid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 14).unwrap(),
+        delegate_act_fid
+    );
+    assert_eq!(read_u16_unit(&dex, del_hdr.insns_offset, 16).unwrap(), 8);
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 18).unwrap(),
+        mgr_destroy_noarg_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 20).unwrap(),
+        DALVIK_OP_CONST_4 | (1 << 8)
+    );
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 21).unwrap(),
+        DALVIK_OP_IPUT_OBJECT | (1 << 8)
+    );
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 22).unwrap(),
+        mgr_fid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, del_hdr.insns_offset, 23).unwrap(),
+        DALVIK_OP_RETURN_VOID
+    );
+
+    // Verify ReactDelegate.loadApp(String) tears down stale ReactInstanceManager before reuse.
+    let load_off = tables_after.class_methods["Lcom/facebook/react/w;"]
+        .iter()
+        .find(|entry| entry.method_idx == delegate_load_mid)
+        .unwrap()
+        .code_off;
+    let load_hdr = read_code_header(&dex, load_off).unwrap();
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x1B).unwrap(),
+        0x2028
+    );
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x1F).unwrap(),
+        29
+    );
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x26 + 3).unwrap(),
+        mgr_fid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x26 + 7).unwrap(),
+        mgr_destroy_noarg_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x26 + 11).unwrap(),
+        mgr_fid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x26 + 13).unwrap(),
+        get_mgr_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x26 + 19).unwrap(),
+        start_app_mid
+    );
+    assert_eq!(
+        read_u16_unit(&dex, load_hdr.insns_offset, 0x26 + 21).unwrap(),
+        DALVIK_OP_RETURN_VOID
+    );
+}
+
+#[test]
+fn system_display_remove_listeners_guards_zero_and_is_idempotent() {
+    let mut builder = MiniDexBuilder::new();
+    let obj_ty = builder.add_type("Ljava/lang/Object;");
+    let disp_ty = builder.add_type("Lcom/playstation/system/display/SystemDisplay;");
+    let count_fid = builder.add_field(
+        "Lcom/playstation/system/display/SystemDisplay;",
+        "listenerCount",
+        "I",
+    );
+    let recv_fid = builder.add_field(
+        "Lcom/playstation/system/display/SystemDisplay;",
+        "receiver",
+        "Lcom/playstation/system/display/SystemDisplay$c;",
+    );
+    let max_mid = builder.add_method("Ljava/lang/Math;", "max", "I", &["I", "I"]);
+    let ctx_mid = builder.add_method(
+        "Lcom/facebook/react/bridge/BaseJavaModule;",
+        "getReactApplicationContext",
+        "Lcom/facebook/react/bridge/ReactApplicationContext;",
+        &[],
+    );
+    let unreg_mid = builder.add_method(
+        "Landroid/content/ContextWrapper;",
+        "unregisterReceiver",
+        "V",
+        &["Landroid/content/BroadcastReceiver;"],
+    );
+    let rem_mid = builder.add_method(
+        "Lcom/playstation/system/display/SystemDisplay;",
+        "removeListeners",
+        "V",
+        &["I"],
+    );
+
+    let stock_insns = [
+        0x0060,
+        count_fid,
+        0x00B1,
+        0x0067,
+        count_fid,
+        0x0212,
+        0x2071,
+        max_mid,
+        0x0020,
+        0x020A,
+        0x0267,
+        count_fid,
+        0x0239,
+        11,
+        DALVIK_OP_INVOKE_VIRTUAL_1,
+        ctx_mid,
+        0x0001,
+        0x020C,
+        DALVIK_OP_IGET_OBJECT | (1 << 8) | (1 << 12),
+        recv_fid,
+        0x206E,
+        unreg_mid,
+        0x0012,
+        DALVIK_OP_RETURN_VOID,
+    ];
+    let rem_code = make_code_item(3, 2, 2, 0, 0, &stock_insns);
+    builder.classes.push(MiniDexClass {
+        class_type: disp_ty,
+        super_type: obj_ty,
+        instance_fields: vec![(recv_fid, 0x0012)],
+        direct_methods: Vec::new(),
+        virtual_methods: vec![(rem_mid, 0x0011, rem_code)],
+    });
+
+    let mut dex = builder.build();
+    let tables = parse_dex_tables(&dex).unwrap();
+    assert!(patch_system_display_remove_listeners_in_dex(&mut dex, &tables).unwrap());
+
+    let after_first = dex.clone();
+    let tables_after = parse_dex_tables(&dex).unwrap();
+    assert!(patch_system_display_remove_listeners_in_dex(&mut dex, &tables_after).unwrap());
+    assert_eq!(dex, after_first);
+
+    let off =
+        tables_after.class_methods["Lcom/playstation/system/display/SystemDisplay;"][0].code_off;
+    let hdr = read_code_header(&dex, off).unwrap();
+    assert_eq!(
+        read_u16_unit(&dex, hdr.insns_offset, 2).unwrap(),
+        DALVIK_OP_IF_EQZ
+    );
+    assert_eq!(read_u16_unit(&dex, hdr.insns_offset, 3).unwrap(), 21);
+    assert_eq!(read_u16_unit(&dex, hdr.insns_offset, 6).unwrap(), 0x2071);
+    assert_eq!(read_u16_unit(&dex, hdr.insns_offset, 7).unwrap(), max_mid);
 }

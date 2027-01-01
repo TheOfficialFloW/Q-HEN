@@ -1,6 +1,8 @@
 # Toolchain, SDK/NDK, Cargo, and APK signing configuration for Q-HEN.
 
 QHEN_ROOT ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
+include $(QHEN_ROOT)/mk/version.mk
+export QHEN_VERSION
 
 # Shared cache root matching qhen_ota_build ($XDG_CACHE_HOME/qhen or ~/.cache/qhen).
 CACHE_ROOT := $(or $(strip $(XDG_CACHE_HOME)),$(if $(strip $(HOME)),$(strip $(HOME))/.cache))

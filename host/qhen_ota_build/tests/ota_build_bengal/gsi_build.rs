@@ -22,7 +22,7 @@ use qhen_ota_build::avb::add_system_hashtree_footer_with_size;
 use qhen_ota_build::cli::{Cli, resolve_bluetooth_firmware, run_build};
 use qhen_ota_build::firmware::{FirmwareSource, FwPartition};
 use qhen_ota_build::gsi::config::{
-    AID_SHELL, BUILD_PROP_OVERRIDES, DUALSENSE_IDC, DUALSENSE_INTERNAL_IDC,
+    AID_SHELL, BUILD_PROP_OVERRIDES, DISPLAY_SETTINGS_XML, DUALSENSE_IDC, DUALSENSE_INTERNAL_IDC,
     DUALSENSE_KEYLAYOUT_FILENAME, EMBEDDED_FW_OVERLAY_BENGAL, EMBEDDED_QHEN_APK,
     EMBEDDED_QHEN_KMOD_BENGAL, EMPTY_VINTF_MANIFEST_PATH, PATCHED_DISPLAY_BOOT_SH_PATH,
     PATCHED_PERF_CONFIG_PATH, PATCHED_VENDOR_VINTF_MANIFEST_PATH, PATCHED_WCNSS_QCOM_CFG_PATH,
@@ -44,11 +44,11 @@ use qhen_ota_build::gsi::ext4_builder::{
 };
 use qhen_ota_build::gsi::rc::render_qhen_rc;
 use qhen_ota_build::gsi::text_patches::{
-    ensure_package_platform_signer_xml, patch_build_prop_text, patch_display_boot_sh_prop,
-    patch_dualsense_keylayout_text, patch_init_rc_pre_ueventd_mounts, patch_init_rc_text,
-    patch_perfconfigstore_xml, patch_plat_property_contexts, patch_plat_sepolicy_cil,
-    patch_usb_audio_policy_config_xml, patch_vendor_vintf_manifest_xml,
-    patch_wcnss_qcom_cfg_ini_text, testkey_signing_cert_hex,
+    ensure_package_platform_signer_xml, extract_firmware_version_label, format_qhen_display_id,
+    patch_build_prop_text, patch_display_boot_sh_prop, patch_dualsense_keylayout_text,
+    patch_init_rc_pre_ueventd_mounts, patch_init_rc_text, patch_perfconfigstore_xml,
+    patch_plat_property_contexts, patch_plat_sepolicy_cil, patch_usb_audio_policy_config_xml,
+    patch_vendor_vintf_manifest_xml, patch_wcnss_qcom_cfg_ini_text, testkey_signing_cert_hex,
 };
 use qhen_ota_build::ota::build::metadata::ota_meta_proto::OtaMetadata;
 use qhen_ota_build::ota::patch::{ADB_SEPOLICY_MARKER, ADB_SEPOLICY_RULES};
@@ -123,6 +123,18 @@ fn build_prop_patch_replaces_and_appends_with_firmware_metadata() {
             "unexpected line for {omitted}"
         );
     }
+    assert_eq!(
+        extract_firmware_version_label("8.0.0-20261105.r1-relkey-pplexretail-rel"),
+        "8.0.0"
+    );
+    assert_eq!(
+        extract_firmware_version_label("sp_7.3.0-20261002.r1-rel"),
+        "7.3.0"
+    );
+    assert_eq!(
+        format_qhen_display_id("8.0.0-20261105.r1-relkey-pplexretail-rel", "1.1"),
+        "8.0.0 Q-HEN 1.1"
+    );
 }
 
 #[test]
@@ -1341,6 +1353,18 @@ axis 0x04 RZ flat 10
             .lines()
             .any(|line| line == "ro.product.model=PlayStation Portal")
     );
+    let expected_display = format!(
+        "ro.build.display.id=8.0.0 Q-HEN {}",
+        qhen_ota_build::gsi::config::QHEN_VERSION
+    );
+    assert!(
+        sys_prop.lines().any(|line| line == expected_display),
+        "missing {expected_display} in /system/build.prop"
+    );
+    assert!(
+        product_prop.lines().any(|line| line == expected_display),
+        "missing {expected_display} in /system/product/etc/build.prop"
+    );
     for ext in ["art", "odex", "vdex"] {
         assert!(!first_fs.exists(&format!("{l3_oat_dir}/Launcher3QuickStep.{ext}")));
     }
@@ -1545,7 +1569,11 @@ fn qhen_sh_perf_mode_reads_gpu_ceiling_and_restores_governors() {
     fs::create_dir_all(&gpu).unwrap();
     fs::write(gpu.join("max_freq"), "1114800000\n").unwrap();
     fs::write(gpu.join("min_freq"), "587000000\n").unwrap();
-    fs::write(gpu.join("available_frequencies"), "1114800000 587000000 320000000 430000000\n").unwrap();
+    fs::write(
+        gpu.join("available_frequencies"),
+        "1114800000 587000000 320000000 430000000\n",
+    )
+    .unwrap();
     let state = root.join("qhen_perf_state");
 
     let (lib_body, dispatch) = QHEN_SH
@@ -1709,8 +1737,8 @@ fn embedded_gsi_text_assets_and_crlf_normalization_stay_lf_only() {
     use qhen_ota_build::gsi::config::{
         DUALSENSE_IDC, PRIVAPP_PERMISSIONS_QHEN_XML, QHEN_EMPTY_VINTF_MANIFEST_XML,
         QHEN_FEATURES_XML, QHEN_PROPERTY_CONTEXTS, QHEN_SEPOLICY_CIL, QHEN_SERVICE_CONTEXTS,
-        QHEN_SH, QHEN_SYSCONFIG_XML, QHEN_UNAVAILABLE_FEATURES_XML, SKIP_MOUNT_CFG,
-        normalize_lf, render_qhen_sh, render_qhen_sh_from_template,
+        QHEN_SH, QHEN_SYSCONFIG_XML, QHEN_UNAVAILABLE_FEATURES_XML, SKIP_MOUNT_CFG, normalize_lf,
+        render_qhen_sh, render_qhen_sh_from_template,
     };
 
     for (name, content) in [
@@ -1721,10 +1749,17 @@ fn embedded_gsi_text_assets_and_crlf_normalization_stay_lf_only() {
         ("qhen_service_contexts", QHEN_SERVICE_CONTEXTS),
         ("dualsense.idc", DUALSENSE_IDC),
         ("privapp-permissions-qhen.xml", PRIVAPP_PERMISSIONS_QHEN_XML),
-        ("qhen_empty_vintf_manifest.xml", QHEN_EMPTY_VINTF_MANIFEST_XML),
+        (
+            "qhen_empty_vintf_manifest.xml",
+            QHEN_EMPTY_VINTF_MANIFEST_XML,
+        ),
         ("qhen_sysconfig.xml", QHEN_SYSCONFIG_XML),
         ("qhen_features.xml", QHEN_FEATURES_XML),
-        ("qhen_unavailable_features.xml", QHEN_UNAVAILABLE_FEATURES_XML),
+        (
+            "qhen_unavailable_features.xml",
+            QHEN_UNAVAILABLE_FEATURES_XML,
+        ),
+        ("display_settings.xml", DISPLAY_SETTINGS_XML),
     ] {
         assert!(!content.contains('\r'), "{name} must not contain CR bytes");
     }
@@ -2521,6 +2556,23 @@ fn end_to_end_bengal_gsi_img_build() {
                     .unwrap(),
                 QHEN_FEATURES_XML.as_bytes()
             );
+            assert_eq!(
+                ext4_fs
+                    .read_file("/system/product/etc/display_settings.xml")
+                    .unwrap(),
+                DISPLAY_SETTINGS_XML.as_bytes()
+            );
+            assert_eq!(
+                read_xattr_value(
+                    &ext4_fs,
+                    "/system/product/etc/display_settings.xml",
+                    "security.selinux"
+                ),
+                SYSTEM_FILE_CTX
+            );
+            assert!(DISPLAY_SETTINGS_XML.contains("fixedToUserRotation=\"2\""));
+            assert!(DISPLAY_SETTINGS_XML.contains("local:4630946388204254081"));
+            assert!(DISPLAY_SETTINGS_XML.contains("local:4630946388204254082"));
             assert!(QHEN_FEATURES_XML.contains("android.hardware.bluetooth_le"));
             assert!(!ext4_fs.exists("/system/etc/permissions/android.hardware.bluetooth_le.xml"));
             assert_eq!(

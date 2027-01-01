@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Default to Surface.ROTATION_90 (landscape) on the native portrait panel. -->
+    <!-- Default to landscape lock (Surface.ROTATION_90, auto-rotate off) on the native portrait panel. -->
+    <bool name="def_accelerometer_rotation">false</bool>
     <integer name="def_user_rotation">1</integer>
 </resources>

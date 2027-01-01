@@ -1092,6 +1092,25 @@ pub(super) fn check_thermal_subsystem(validator: &mut Validator, profile: &Devic
     );
 }
 
+#[doc(hidden)]
+pub fn eval_qmaster_recreate_lifecycle(
+    pid_before: &str,
+    pid_after: &str,
+    recreate_fg: &str,
+    crashes: i64,
+    suite_crashes: i64,
+) -> (bool, String) {
+    let same_pid = !pid_before.is_empty() && pid_before != "none" && pid_before == pid_after;
+    let ok = same_pid && recreate_fg == "1" && crashes == 0 && suite_crashes == 0;
+    (
+        ok,
+        format!(
+            "pid: {pid_before}->{pid_after}, same_process: {same_pid}, \
+             recreate_fg: {recreate_fg}, crashes: {crashes}"
+        ),
+    )
+}
+
 pub(super) fn check_qmaster_suite(
     validator: &mut Validator,
     profile: &DeviceProfile,
@@ -1103,9 +1122,9 @@ pub(super) fn check_qmaster_suite(
     }
 
     println!("\n[*] 7b. Sony Qmaster Suite, Haptics & Mute Integration...");
-    let has_systemui =
-        validator.shell("test -f /system/system_ext/priv-app/System-UI/System-UI.apk && echo 1 || echo 0")
-            == "1";
+    let has_systemui = validator
+        .shell("test -f /system/system_ext/priv-app/System-UI/System-UI.apk && echo 1 || echo 0")
+        == "1";
     let mut required_pkgs = vec![
         "com.playstation.qlite.qmaster",
         "com.playstation.qlite.services.audioservicehost",
@@ -1118,7 +1137,10 @@ pub(super) fn check_qmaster_suite(
     }
     let mut missing_pkgs = Vec::new();
     for pkg in &required_pkgs {
-        if !validator.shell(&format!("pm path {pkg}")).starts_with("package:") {
+        if !validator
+            .shell(&format!("pm path {pkg}"))
+            .starts_with("package:")
+        {
             missing_pkgs.push(*pkg);
         }
     }
@@ -1175,7 +1197,10 @@ printf 'ash_pid=%s\nash_ctx=%s\nhas_route=%s\nhas_rec=%s\nqm_rec=%s\nqm_fine=%s\
     validator.check(
         "QHenApplication GET_USAGE_STATS allowed & Sony KeyDispatchService enabled",
         usage_allow && acc_key,
-        &format!("usage_stats: {}, key_dispatch_enabled: {acc_key}", kv_str(&ash_kv, "usage_op", "missing")),
+        &format!(
+            "usage_stats: {}, key_dispatch_enabled: {acc_key}",
+            kv_str(&ash_kv, "usage_op", "missing")
+        ),
     );
 
     let harden_raw = validator.shell(
@@ -1189,7 +1214,10 @@ printf 'ash_pid=%s\nash_ctx=%s\nhas_route=%s\nhas_rec=%s\nqm_rec=%s\nqm_fine=%s\
     validator.check(
         "Qmaster kiosk boot receivers stripped & telemetry host absent",
         boot_recv == 0 && tel_pid.is_empty(),
-        &format!("boot_recv: {boot_recv}, telemetry_pid: {}", if tel_pid.is_empty() { "none" } else { tel_pid }),
+        &format!(
+            "boot_recv: {boot_recv}, telemetry_pid: {}",
+            if tel_pid.is_empty() { "none" } else { tel_pid }
+        ),
     );
 
     if hub_mode != "0" {
@@ -1232,6 +1260,10 @@ to_before=$(cmd settings get system screen_off_timeout 2>/dev/null)
 logcat -b crash -c 2>/dev/null || true
 am start -W -n "$qm_pkg/.MainActivity" >/dev/null 2>&1
 sleep 3.0
+qm_pid_before=$(pidof "$qm_pkg")
+am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10008000 "$qm_pkg/.MainActivity" >/dev/null 2>&1
+sleep 3.0
+recreate_fg=$([ "$(cat /sys/kernel/qhen/qmaster_fg 2>/dev/null)" = '1' ] && echo 1 || echo 0)
 qm_pid=$(pidof "$qm_pkg")
 auth_pid=$(pidof com.playstation.qlite.services.authservicehost)
 sysui_pid=$(pidof com.playstation.qlite.systemui)
@@ -1302,13 +1334,15 @@ qm_wakelocks=$(dumpsys power 2>/dev/null | awk -v pid="$qm_pid" '
   END { print cnt + 0 }
 ')
 to_after=$(cmd settings get system screen_off_timeout 2>/dev/null)
-printf 'pid=%s\nauth_pid=%s\nsysui_pid=%s\nupdater_pid=%s\ntelemetry_pid=%s\ncrashes=%s\nsuite_crashes=%s\nsysui_overlays=%s\nqm_wakelocks=%s\nhid_fd=%s\nhap_refs=%s\ndup_hap_tracks=%s\nnon_dup_hap_tracks=%s\nfg_active=%s\nbg_active=%s\nbg_mute=%s\nqm_mute_yield=%s\nqm_mute_err=%s\nto_before=%s\nto_after=%s\n' \
-    "${qm_pid:-none}" "${auth_pid:-none}" "${sysui_pid:-none}" "${upd_pid:-none}" "${tel_pid:-none}" \
+printf 'pid_before=%s\npid=%s\nrecreate_fg=%s\nauth_pid=%s\nsysui_pid=%s\nupdater_pid=%s\ntelemetry_pid=%s\ncrashes=%s\nsuite_crashes=%s\nsysui_overlays=%s\nqm_wakelocks=%s\nhid_fd=%s\nhap_refs=%s\ndup_hap_tracks=%s\nnon_dup_hap_tracks=%s\nfg_active=%s\nbg_active=%s\nbg_mute=%s\nqm_mute_yield=%s\nqm_mute_err=%s\nto_before=%s\nto_after=%s\n' \
+    "${qm_pid_before:-none}" "${qm_pid:-none}" "$recreate_fg" "${auth_pid:-none}" "${sysui_pid:-none}" "${upd_pid:-none}" "${tel_pid:-none}" \
     "$crashes" "$suite_crashes" "$sysui_overlays" "$qm_wakelocks" "$hid_fd" \
     "$qm_hap" "$qm_dup_hap" "$qm_nondup_hap" "$fg_active" "$bg_active" "$bg_mute" "$qm_mute_yield" "$qm_mute_err" "$to_before" "$to_after"
 "#;
     let lc = parse_kv_lines(&validator.shell(lc_script.trim()));
+    let pid_before = kv_str(&lc, "pid_before", "none");
     let pid = kv_str(&lc, "pid", "none");
+    let recreate_fg = kv_str(&lc, "recreate_fg", "0");
     let crashes = kv_i64(&lc, "crashes", -1);
     let suite_crashes = kv_i64(&lc, "suite_crashes", -1);
     let sysui_overlays = kv_i64(&lc, "sysui_overlays", 0);
@@ -1332,6 +1366,11 @@ printf 'pid=%s\nauth_pid=%s\nsysui_pid=%s\nupdater_pid=%s\ntelemetry_pid=%s\ncra
         pid != "none" && !pid.is_empty() && crashes == 0 && suite_crashes == 0,
         &format!("pid: {pid}, crashes: {crashes}, suite_crashes: {suite_crashes}"),
     );
+    check_eval(
+        validator,
+        "Sony Qmaster survives in-process MainActivity destroy & recreate",
+        eval_qmaster_recreate_lifecycle(pid_before, pid, recreate_fg, crashes, suite_crashes),
+    );
     if has_systemui {
         validator.check(
             "Sony System-UI attaches APPLICATION_OVERLAY windows",
@@ -1348,7 +1387,9 @@ printf 'pid=%s\nauth_pid=%s\nsysui_pid=%s\nupdater_pid=%s\ntelemetry_pid=%s\ncra
         validator.check(
             "Sony Qmaster opens 4-ch (0x30000003) OpenSL ES haptics tracks on DUPLICATING thread",
             hap_refs >= 1 && dup_hap >= 1 && nondup_hap == 0,
-            &format!("hap_refs: {hap_refs}, dup_hap_tracks: {dup_hap}, non_dup_hap_tracks: {nondup_hap}"),
+            &format!(
+                "hap_refs: {hap_refs}, dup_hap_tracks: {dup_hap}, non_dup_hap_tracks: {nondup_hap}"
+            ),
         );
     }
     validator.check(

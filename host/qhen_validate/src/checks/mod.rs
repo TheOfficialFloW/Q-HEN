@@ -18,8 +18,9 @@ pub use crate::platform::BindMountSpec;
 pub use apps_perf::{
     eval_absent_packages, eval_charge_limit_roundtrip, eval_cpu_governors, eval_declared_features,
     eval_dexopt_state, eval_installed_system_packages, eval_platform_app_domains,
-    eval_power_profile, eval_psw_firmware_bundle, eval_qhen_app_state, eval_runtime_tuning,
-    eval_thermal_hal_status, eval_thermal_zones, eval_unavailable_features, eval_unused_services,
+    eval_power_profile, eval_psw_firmware_bundle, eval_qhen_app_state,
+    eval_qmaster_recreate_lifecycle, eval_runtime_tuning, eval_thermal_hal_status,
+    eval_thermal_zones, eval_unavailable_features, eval_unused_services,
 };
 pub use bluetooth::{eval_bluetooth_firmware, eval_bluetooth_live_cycle, eval_bluetooth_stack};
 pub use boot::{
