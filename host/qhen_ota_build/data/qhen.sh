@@ -11,6 +11,7 @@ PACKAGES_LIST_PATH=/data/system/packages.list
 QHEN_APP_PACKAGE=com.qhen
 USB_ONLINE_PATH=/sys/class/power_supply/usb/online
 HUB_LOCK_TIMEOUT_S=10
+HUB_SLEEP_RETRIES=40
 FTS_DRIVER_PREFIX=/sys/bus/i2c/drivers/fts_ts
 USB_DEVICES_DIR=/sys/bus/usb/devices
 USB_DRIVER_DIR=/sys/bus/usb/drivers/usb
@@ -309,12 +310,13 @@ wait_for_host_mode_after_unplug() {
 
 # Put the DualSense MCU to sleep, unbind internal USB hubs while clocks stay
 # active, and drop hubAllPowerCtrl to allow s2idle. Host-mode wakeup protection
-# lives in qhen.ko.
+# lives in qhen.ko. Returns 1 if sleep was skipped or undone by a lit panel or a
+# wake request.
 enter_sleep() {
-    should_sleep || return 0
+    should_sleep || return 1
     is_hub_power_on || return 0
 
-    wait_for_host_mode_after_unplug || return 0
+    wait_for_host_mode_after_unplug || return 1
 
     had_dualsense=0
     if [ -e "$DUALSENSE_DEV" ]; then
@@ -323,13 +325,13 @@ enter_sleep() {
     fi
     # Once the sleep feature report disconnects the DualSense, keep going and
     # cycle hub power rather than returning early with the controller offline.
-    can_abort_sleep && return 0
+    can_abort_sleep && return 1
 
     collect_internal_hubs
     write_hub_driver_action unbind
     if can_abort_sleep; then
         write_hub_driver_action bind
-        return 0
+        return 1
     fi
 
     echo 0 > "$HUB_ALL_POWER_CTRL" 2>/dev/null
@@ -337,7 +339,23 @@ enter_sleep() {
     # forcing a power cycle to recover a disconnected DualSense).
     if should_wake; then
         wake_hub
+        return 1
     fi
+    return 0
+}
+
+# Retry a skipped sleep (panel still lit or hub lock timeout) because init does
+# not re-trigger while hub_state stays "sleep", and a powered hub blocks suspend.
+# Wait with the lock released so wake can take it, and poll faster than
+# QHenPowerController's 800 ms sleep delay so a newer transition ends this loop.
+sleep_hub() {
+    retries_left=$HUB_SLEEP_RETRIES
+    until with_hub_lock enter_sleep; do
+        [ "$(get_hub_state)" = "sleep" ] || return 0
+        [ "$retries_left" -gt 0 ] || return 1
+        sleep 0.5
+        retries_left=$((retries_left - 1))
+    done
 }
 
 set_usb_device_mode() {
@@ -433,7 +451,7 @@ case "$1" in
         with_hub_lock wake_if_lit
         ;;
     sleep)
-        with_hub_lock enter_sleep
+        sleep_hub
         ;;
     boot)
         boot_sysfs
