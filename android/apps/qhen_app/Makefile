@@ -15,7 +15,8 @@ TEST_LIB_SRCS := \
 	src/com/qhen/pslink/PsLinkState.java \
 	src/com/qhen/pslink/PsLinkCdcCodec.java \
 	src/com/qhen/pslink/PsLinkCdcSession.java \
-	src/com/qhen/pslink/PsLinkFirmwareUpdater.java
+	src/com/qhen/pslink/PsLinkFirmwareUpdater.java \
+	src/com/qhen/system/SleepWifiPolicy.java
 TEST_SRCS := $(sort $(wildcard tests/com/qhen/*.java tests/com/qhen/*/*.java))
 
 .PHONY: test clean-gen
@@ -25,6 +26,7 @@ test:
 	@rm -rf "$(TEST_BUILD_DIR)" && mkdir -p "$(TEST_BUILD_DIR)"
 	"$(JAVAC)" -Xlint:-options --release 8 -d "$(TEST_BUILD_DIR)" $(TEST_LIB_SRCS) $(TEST_SRCS)
 	"$(JAVA)" -ea -cp "$(TEST_BUILD_DIR)" com.qhen.pslink.PsLinkCdcTest
+	"$(JAVA)" -ea -cp "$(TEST_BUILD_DIR)" com.qhen.system.SleepWifiPolicyTest
 	@rm -rf "$(TEST_BUILD_DIR)"
 
 $(GEN_EXT_SRC): FORCE

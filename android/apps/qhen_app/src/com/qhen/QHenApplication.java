@@ -28,7 +28,9 @@ import com.qhen.pslink.QHenPsLinkController;
 import com.qhen.system.QHenExtension;
 import com.qhen.system.QHenPowerController;
 import com.qhen.system.QHenProps;
+import com.qhen.system.QHenSleepWifiController;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -74,6 +76,7 @@ public class QHenApplication extends Application {
   private volatile SharedPreferences deviceProtectedPrefs;
   private volatile PsLinkOverlay psLinkOverlay;
   private volatile QHenPsLinkController psLinkController;
+  private volatile QHenSleepWifiController sleepWifiController;
   private volatile QHenExtension[] extensions = new QHenExtension[0];
   private LocaleList lastLocales;
 
@@ -97,7 +100,11 @@ public class QHenApplication extends Application {
     psLinkOverlay = new PsLinkOverlay(this);
     psLinkController = new QHenPsLinkController(this, psLinkOverlay, deviceProtectedPrefs);
 
-    QHenExtension[] loadedExtensions = QHenExtensions.createAll(this);
+    sleepWifiController = new QHenSleepWifiController(this, dpContext);
+    QHenExtension[] platformExtensions = QHenExtensions.createAll(this);
+    QHenExtension[] loadedExtensions =
+        Arrays.copyOf(platformExtensions, platformExtensions.length + 1);
+    loadedExtensions[platformExtensions.length] = sleepWifiController;
     extensions = loadedExtensions;
     QHenPowerController powerController =
         new QHenPowerController(this, psLinkController, loadedExtensions);
@@ -255,6 +262,10 @@ public class QHenApplication extends Application {
 
   public QHenPsLinkController getPsLinkController() {
     return psLinkController;
+  }
+
+  public QHenSleepWifiController getSleepWifiController() {
+    return sleepWifiController;
   }
 
   public PsLinkOverlay getPsLinkOverlay() {

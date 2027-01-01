@@ -30,6 +30,10 @@
     <string name="charge_limit_footer">Proteggi la batteria limitando la carica. La carica si interrompe alla percentuale selezionata.</string>
     <string name="charge_limit_update_failed">Impossibile aggiornare il limite di carica. Riprova.</string>
 
+    <!-- Wi-Fi off during sleep (Settings > Battery) -->
+    <string name="sleep_wifi_title">Disattiva Wi-Fi durante lo standby</string>
+    <string name="sleep_wifi_summary">Risparmia batteria quando il dispositivo non è in carica. Download e streaming si interrompono mentre lo schermo è spento.</string>
+
     <string name="overlay_service_label">Overlay PS Link di Q-HEN</string>
     <string name="overlay_service_description">Mostra banner mobili per lo stato di PlayStation Link e i dispositivi nelle vicinanze.</string>
 

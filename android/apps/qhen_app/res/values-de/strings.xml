@@ -30,6 +30,10 @@
     <string name="charge_limit_footer">Schütze deinen Akku mithilfe der Ladebegrenzung. Der Ladevorgang endet beim ausgewählten Ladestand.</string>
     <string name="charge_limit_update_failed">Die Ladebegrenzung konnte nicht aktualisiert werden. Versuche es noch mal.</string>
 
+    <!-- Wi-Fi off during sleep (Settings > Battery) -->
+    <string name="sleep_wifi_title">WLAN im Ruhezustand deaktivieren</string>
+    <string name="sleep_wifi_summary">Spart Akku, wenn das Gerät nicht geladen wird. Downloads und Streaming werden bei ausgeschaltetem Display angehalten.</string>
+
     <string name="overlay_service_label">Q-HEN PS\u00a0Link-Overlay</string>
     <string name="overlay_service_description">Zeigt schwebende Banner für den PlayStation\u00a0Link-Status und Geräte in der Nähe an.</string>
 
