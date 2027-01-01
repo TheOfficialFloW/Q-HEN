@@ -98,11 +98,13 @@ static bool vbat_thermal_init(void)
 
 void platform_init(char *status_buf, size_t status_sz)
 {
+	bool bt_ok;
 	bool hub_pm_ok;
 	bool vbat_ok;
 	u32 quiet_count;
 
 	hub_pm_ok = hub_init();
+	bt_ok = bt_power_init();
 	vbat_ok = vbat_thermal_init();
 	quiet_count = quiet_therm_init(BENGAL_THERM_REF_ZONE,
 					    g_quiet_slots,
@@ -110,8 +112,8 @@ void platform_init(char *status_buf, size_t status_sz)
 
 	scnprintf(status_buf, status_sz,
 		  "hub_pm_fix: %d, hub_wl: %d, vbat_tz: %d, "
-		  "quiet_therm_fix: %u",
+		  "quiet_therm_fix: %u, bt_power: %d",
 		  hub_pm_ok ? 1 : 0,
 		  hub_wakelock_active() ? 1 : 0,
-		  vbat_ok ? 1 : 0, quiet_count);
+		  vbat_ok ? 1 : 0, quiet_count, bt_ok ? 1 : 0);
 }
