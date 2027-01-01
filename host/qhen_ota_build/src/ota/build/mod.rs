@@ -36,7 +36,7 @@ use crate::firmware::{
 };
 use crate::gsi::config::{MAX_SAFE_EXT4_BYTES, verify_required_gsi_assets};
 use crate::gsi::download::stage_gsi_system_img;
-use crate::gsi::ext4_builder::compile_gsi_ext4;
+use crate::gsi::ext4_builder::{compile_gsi_ext4, validate_widevine_service};
 use crate::platform::{
     BluetoothStrategy, DeviceProfile, profile_for, resolve_target_for_ota,
     verify_firmware_matches_target,
@@ -85,6 +85,7 @@ pub struct GsiOtaConfig {
     pub full: bool,
     pub system_img: Option<PathBuf>,
     pub bluetooth_firmware_dir: Option<PathBuf>,
+    pub widevine: Option<PathBuf>,
 }
 
 /// Configuration for rebuilding a stock (or pre-compiled custom system.img) OTA zip or modified
@@ -722,6 +723,16 @@ pub fn build_gsi_ota(cfg: &GsiOtaConfig) -> Result<()> {
     {
         bail!("Input GSI image not found: {}", src_img.display());
     }
+    let widevine = cfg
+        .widevine
+        .as_deref()
+        .map(|path| -> Result<Vec<u8>> {
+            let bytes = fs::read(path)
+                .with_context(|| format!("Failed reading --widevine {}", path.display()))?;
+            validate_widevine_service(&bytes)?;
+            Ok(bytes)
+        })
+        .transpose()?;
 
     validate_init_bin(qhen_init_bin::QHEN_INIT_BIN)?;
     let session = open_ota_build_session(&cfg.input_ota, &cfg.output, cfg.images_only, false)?;
@@ -774,6 +785,7 @@ pub fn build_gsi_ota(cfg: &GsiOtaConfig) -> Result<()> {
         &fw_dir,
         bluetooth_fw.as_ref(),
         cfg.full,
+        widevine.as_deref(),
     )?;
     let _ = fs::remove_dir_all(&fw_dir);
 

@@ -777,6 +777,7 @@ fn build_and_verify_stock_and_gsi_ota_modes() {
                 full: false,
                 system_img: None,
                 bluetooth_firmware_dir: None,
+                widevine: None,
             };
             let (mut gsi_cfg, gsi_sel) =
                 resolve_gsi_ota_selection_inputs(&gsi_req, &BENGAL, &manifest).unwrap();

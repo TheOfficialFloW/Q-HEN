@@ -300,6 +300,21 @@ A GMS GSI on PlayStation Portal is not OEM-certified, so each install must regis
 
 Prebuilt Mesa Turnip Vulkan driver packages for the PlayStation Portal's Adreno 610 GPU — which can improve compatibility and boost performance in emulators that support custom Vulkan drivers — are available at [TheOfficialFloW/mesa](https://github.com/TheOfficialFloW/mesa) ([latest release](https://github.com/TheOfficialFloW/mesa/releases/latest)).
 
+## Widevine L3 (Optional)
+
+Stock PlayStation Portal firmware only ships the ClearKey DRM service, so apps such as Crunchyroll cannot play protected video. If you have an arm64 Widevine **AIDL** DRM service binary, pass it to `--gsi` with `--widevine`:
+
+```bash
+./build/host/qhen_ota_build --gsi --images \
+    --widevine android.hardware.drm-service.widevine-v17 \
+    -i PS_Portal_remote_player_8.0.0.zip \
+    -o gsi_images
+```
+
+- The binary is proprietary and is **not** included with Q-HEN.
+- Only software **L3** is provided: `/vendor/lib64/liboemcrypto.so` is masked so the service never uses the TEE. Each app decides which resolution it allows on L3.
+- The vendor partition is not modified. Rebuild without `--widevine` to remove it.
+
 ## Extra Storage Partition (`/sdcard/Extra`)
 
 The PlayStation Portal's `super` partition (`6.0 GiB`) leaves ~2.77 GiB unallocated after installing the Q-HEN Android 15 GSI. You can safely carve out an optional read-write logical partition named `extra` in that unused space, and Q-HEN will automatically mount it at `/sdcard/Extra` (`/data/media/0/Extra`) on every boot.
@@ -376,6 +391,8 @@ Only the following partitions are safe to flash or erase (when Q-HEN is already 
 ## Credits
 
 Thanks to [sy1ens](https://x.com/sy1ens) and [redmoneydash](https://github.com/Redmoneydash) for qLiteOut.
+
+Thanks to [Julio Flores](https://github.com/juliosflores) for Widevine L3 support.
 
 ## Discord
 

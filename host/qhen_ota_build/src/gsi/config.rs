@@ -39,6 +39,7 @@ pub const MAC_PERMS_CTX: &[u8] = b"u:object_r:mac_perms_file:s0\0";
 pub const VENDOR_CFG_CTX: &[u8] = b"u:object_r:vendor_configs_file:s0\0";
 pub const VENDOR_APP_CTX: &[u8] = b"u:object_r:vendor_app_file:s0\0";
 pub const VENDOR_FILE_CTX: &[u8] = b"u:object_r:vendor_file:s0\0";
+pub const WIDEVINE_EXEC_CTX: &[u8] = b"u:object_r:vendor_hal_drm_widevine_exec:s0\0";
 pub const QTI_DISPLAY_BOOT_EXEC_CTX: &[u8] = b"u:object_r:qti_display_boot_exec:s0\0";
 
 /// Marker line anchoring idempotent replacement of the appended plat_sepolicy.cil section.
@@ -130,6 +131,16 @@ pub const QHEN_FEATURES_XML: &str = include_str!("../../data/qhen_features.xml")
 /// GSI or QRD vendor declarations are not exposed to PackageManager, Settings, or apps.
 pub const QHEN_UNAVAILABLE_FEATURES_XML: &str =
     include_str!("../../data/qhen_unavailable_features.xml");
+
+/// Init script for the optional user-supplied Widevine L3 DRM HAL (--widevine).
+pub const QHEN_WIDEVINE_RC: &str = include_str!("../../data/qhen_widevine.rc");
+pub const QHEN_WIDEVINE_RC_PATH: &str = "/system/etc/init/qhen_widevine.rc";
+/// Staged Widevine service, bind-mounted over WIDEVINE_MOUNT_TARGETS[0].
+pub const QHEN_WIDEVINE_SERVICE_PATH: &str = "/system/etc/qhen_widevine_service";
+/// Empty file masking WIDEVINE_MOUNT_TARGETS[1] so the CDM stays in L3.
+pub const QHEN_WIDEVINE_NO_L1_PATH: &str = "/system/etc/qhen_widevine_no_l1.so";
+/// Stock vendor files (relative to /vendor) that qhen_widevine.rc bind-mounts over.
+pub const WIDEVINE_MOUNT_TARGETS: &[&str] = &["bin/TrustedUISampleTest", "lib64/liboemcrypto.so"];
 
 /// On-device path for the empty VINTF manifest fragment used by early-init bind-mounts.
 pub const EMPTY_VINTF_MANIFEST_PATH: &str = "/system/etc/qhen_empty_vintf_manifest.xml";

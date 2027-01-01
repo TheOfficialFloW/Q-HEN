@@ -30,13 +30,15 @@ use crate::gsi::config::{
     PRIVAPP_PERMISSIONS_QHEN_XML, PROPERTY_CONTEXTS_CTX, QHEN_APK_PATH, QHEN_APP_PACKAGE,
     QHEN_EMPTY_VINTF_MANIFEST_XML, QHEN_FEATURES_XML, QHEN_FW_OVERLAY_NAME, QHEN_KMOD_PATH,
     QHEN_SERVICE_CONTEXTS, QHEN_SERVICE_CONTEXTS_MARKER, QHEN_SH_PATH, QHEN_SYSCONFIG_XML,
-    QHEN_UNAVAILABLE_FEATURES_XML, ROOTFS_CTX, SEPOLICY_CTX, SERVICE_CONTEXTS_CTX,
-    SHARED_DROPPED_VENDOR_VINTF_HALS, SKIP_MOUNT_CFG, SPARSE_HEADER_MAGIC,
+    QHEN_UNAVAILABLE_FEATURES_XML, QHEN_WIDEVINE_NO_L1_PATH, QHEN_WIDEVINE_RC,
+    QHEN_WIDEVINE_RC_PATH, QHEN_WIDEVINE_SERVICE_PATH, ROOTFS_CTX, SEPOLICY_CTX,
+    SERVICE_CONTEXTS_CTX, SHARED_DROPPED_VENDOR_VINTF_HALS, SKIP_MOUNT_CFG, SPARSE_HEADER_MAGIC,
     STAGED_PSW_ADAPTER_AUTH_PATH, STAGED_PSW_ADAPTER_BIN_PATH, STAGED_PSW_FIRMWARE_DIR,
     STAGED_PSW_FIRMWARE_INFO_PATH, STOCK_SECTRACE_SYSTEM_LIBS,
     SYSTEM_BLUETOOTH_VINTF_FRAGMENT_PATH, SYSTEM_FILE_CTX, SYSTEM_LIB_CTX,
-    SYSTEM_ONLY_BUILD_PROP_OVERRIDES, VENDOR_APP_CTX, VENDOR_CFG_CTX, dualsense_idc_text,
-    gsi_prune_paths, normalize_lf, render_qhen_sh,
+    SYSTEM_ONLY_BUILD_PROP_OVERRIDES, VENDOR_APP_CTX, VENDOR_CFG_CTX, VENDOR_FILE_CTX,
+    WIDEVINE_EXEC_CTX, WIDEVINE_MOUNT_TARGETS, dualsense_idc_text, gsi_prune_paths, normalize_lf,
+    render_qhen_sh,
 };
 use crate::gsi::dex_patches::{
     patch_launcher3_apk, patch_services_jar, patch_services_jar_for_qmaster, patch_settings_apk,
@@ -53,11 +55,11 @@ use crate::gsi::qmaster_patches::{
 };
 use crate::gsi::rc::render_qhen_rc;
 use crate::gsi::text_patches::{
-    PLATFORM_SEINFO_PACKAGES, merge_plat_mac_permissions_xml, parse_firmware_build_props,
-    patch_build_prop_text, patch_default_permissions_qlite_xml, patch_dualsense_keylayout_text,
-    patch_fonts_xml_text, patch_init_rc_pre_ueventd_mounts, patch_init_rc_text,
-    patch_plat_property_contexts, patch_plat_sepolicy_cil, patch_vendor_vintf_manifest_xml,
-    testkey_signing_cert_hex,
+    PLATFORM_SEINFO_PACKAGES, add_widevine_vintf_hal, merge_plat_mac_permissions_xml,
+    parse_firmware_build_props, patch_build_prop_text, patch_default_permissions_qlite_xml,
+    patch_dualsense_keylayout_text, patch_fonts_xml_text, patch_init_rc_pre_ueventd_mounts,
+    patch_init_rc_text, patch_plat_property_contexts, patch_plat_sepolicy_cil,
+    patch_vendor_vintf_manifest_xml, testkey_signing_cert_hex,
 };
 use crate::ota::patch::{
     PLAT_SEPOLICY_CIL_PATH, PLAT_SEPOLICY_SHA256_PATH, SYSTEM_BUILD_PROP_PATH,
@@ -1111,6 +1113,7 @@ fn install_firmware_extras(
     ext4_fs: &mut RecordingExt4,
     profile: &DeviceProfile,
     extras: &FirmwareExtras,
+    widevine: bool,
 ) -> Result<Vec<StagedOverride>> {
     patch_plat_mac_permissions(ext4_fs, EMBEDDED_QHEN_APK.is_some())?;
 
@@ -1164,8 +1167,11 @@ fn install_firmware_extras(
         .chain(profile.extra_dropped_vendor_vintf_hals.iter())
         .copied()
         .collect();
-    let patched_manifest = patch_vendor_vintf_manifest_xml(manifest_text, &dropped_hals)
+    let mut patched_manifest = patch_vendor_vintf_manifest_xml(manifest_text, &dropped_hals)
         .with_context(|| format!("Failed patching stock vendor/{manifest_rel}"))?;
+    if widevine {
+        patched_manifest = add_widevine_vintf_hal(&patched_manifest)?;
+    }
     stage_override(
         StagedOverride {
             staged_path: PATCHED_VENDOR_VINTF_MANIFEST_PATH,
@@ -1728,12 +1734,14 @@ fn finalize_and_verify_ext4(img_path: &Path, recorded_fs: RecordingExt4) -> Resu
 /// stock vendor/ODM overrides, merged testkey otacerts.zip, build.prop/init RC/SELinux patches,
 /// DualSense keylayout/IDC configs, and in-place DEX patches, then shrinks and verifies the
 /// filesystem. Optional consumer apps in SLIM_GSI_PRUNE_PATHS are pruned unless full is true.
+/// widevine optionally holds a user-supplied Widevine AIDL DRM service to install as L3.
 pub fn compile_gsi_ext4(
     img_path: &Path,
     profile: &DeviceProfile,
     firmware_dir: &Path,
     bluetooth_fw: Option<&BluetoothFirmware>,
     full: bool,
+    widevine: Option<&[u8]>,
 ) -> Result<()> {
     compile_gsi_ext4_with_kmod(
         img_path,
@@ -1742,6 +1750,7 @@ pub fn compile_gsi_ext4(
         bluetooth_fw,
         profile.embedded_kmod,
         full,
+        widevine,
     )
 }
 
@@ -2066,6 +2075,63 @@ fn install_psw_firmware(
     Ok(())
 }
 
+/// Rejects anything that is not a 64-bit ARM ELF linked against the AIDL NDK binder library, since
+/// older HIDL Widevine services cannot register the declared AIDL instance.
+pub fn validate_widevine_service(bytes: &[u8]) -> Result<()> {
+    const ELF64_LE: &[u8] = b"\x7fELF\x02\x01";
+    const EM_AARCH64: [u8; 2] = [0xb7, 0x00];
+    if !bytes.starts_with(ELF64_LE) || bytes.get(18..20) != Some(EM_AARCH64.as_slice()) {
+        bail!("--widevine must be a 64-bit ARM (AArch64) ELF executable");
+    }
+    let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|window| window == needle);
+    if !contains(b"libbinder_ndk.so") || !contains(b"IDrmFactory") {
+        bail!("--widevine is not an AIDL android.hardware.drm service");
+    }
+    Ok(())
+}
+
+/// Ensures the stock vendor files that qhen_widevine.rc bind-mounts over exist.
+fn validate_widevine_preflight(fw_source: &FirmwareSource, widevine: Option<&[u8]>) -> Result<()> {
+    let Some(bytes) = widevine else {
+        return Ok(());
+    };
+    validate_widevine_service(bytes)?;
+    for rel_path in WIDEVINE_MOUNT_TARGETS {
+        if fw_source.read_file(FwPartition::Vendor, rel_path).is_none() {
+            bail!("--widevine requires stock /vendor/{rel_path}, which this firmware lacks");
+        }
+    }
+    Ok(())
+}
+
+/// Installs the optional user-supplied Widevine L3 service, or removes it when re-patching
+/// without one.
+fn install_widevine(ext4_fs: &mut RecordingExt4, widevine: Option<&[u8]>) -> Result<()> {
+    let Some(bytes) = widevine else {
+        let _ = ext4_fs.remove_targets(&[
+            QHEN_WIDEVINE_SERVICE_PATH,
+            QHEN_WIDEVINE_NO_L1_PATH,
+            QHEN_WIDEVINE_RC_PATH,
+        ])?;
+        return Ok(());
+    };
+    ext4_fs.write_file_with_meta(
+        bytes,
+        QHEN_WIDEVINE_SERVICE_PATH,
+        0o755,
+        AID_ROOT,
+        AID_SHELL,
+        WIDEVINE_EXEC_CTX,
+    )?;
+    ext4_fs.write_root_file_with_ctx(b"", QHEN_WIDEVINE_NO_L1_PATH, VENDOR_FILE_CTX)?;
+    ext4_fs.write_root_file(
+        normalize_lf(QHEN_WIDEVINE_RC).as_bytes(),
+        QHEN_WIDEVINE_RC_PATH,
+    )?;
+    println!("[+] Installed Widevine L3 service ({} B)", bytes.len());
+    Ok(())
+}
+
 fn install_stock_sectrace_libs(
     ext4_fs: &mut RecordingExt4,
     fw_source: &FirmwareSource,
@@ -2092,6 +2158,7 @@ pub fn compile_gsi_ext4_with_kmod(
     bluetooth_fw: Option<&BluetoothFirmware>,
     kmod_bytes: Option<&[u8]>,
     full: bool,
+    widevine: Option<&[u8]>,
 ) -> Result<()> {
     validate_bluetooth_preflight(profile, bluetooth_fw)?;
     let (gsi_release, gsi_display) = verify_gsi_android_release(img_path)?;
@@ -2103,6 +2170,7 @@ pub fn compile_gsi_ext4_with_kmod(
     let firmware_extras = load_firmware_extras(firmware_dir, profile);
     let fw_source = FirmwareSource::new(firmware_dir);
     let psw_firmware = fw_source.load_psw_firmware()?;
+    validate_widevine_preflight(&fw_source, widevine)?;
 
     validate_required_vendor_overrides(profile, &firmware_extras)?;
 
@@ -2115,7 +2183,9 @@ pub fn compile_gsi_ext4_with_kmod(
     let mut ext4_fs = RecordingExt4::new(raw_fs);
 
     install_boot_layout(&mut ext4_fs, profile, &prune_paths, &qhen_sh, kmod_bytes)?;
-    let mut staged_overrides = install_firmware_extras(&mut ext4_fs, profile, &firmware_extras)?;
+    let mut staged_overrides =
+        install_firmware_extras(&mut ext4_fs, profile, &firmware_extras, widevine.is_some())?;
+    install_widevine(&mut ext4_fs, widevine)?;
     install_psw_firmware(&mut ext4_fs, psw_firmware.as_ref())?;
     install_stock_sectrace_libs(&mut ext4_fs, &fw_source)?;
     let qmaster_installed = install_qmaster_and_sony_apps(&mut ext4_fs, profile, firmware_dir)?;
