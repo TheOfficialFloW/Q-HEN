@@ -392,6 +392,8 @@ Only the following partitions are safe to flash or erase (when Q-HEN is already 
 
 Thanks to [sy1ens](https://x.com/sy1ens) and [redmoneydash](https://github.com/Redmoneydash) for qLiteOut.
 
+Thanks to [Julio Flores](https://github.com/juliosflores) for Widevine L3 support.
+
 ## Discord
 
 Join our [Discord channel](https://discord.gg/QpqUGymtwa).
